@@ -1,6 +1,8 @@
 package com.example.ui.components
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Matrix
 import android.graphics.Rect
@@ -97,7 +99,7 @@ class SyncWebView(context: Context) : WebView(context) {
     }
 }
 
-class NushaSyncBridge(
+class EliteSyncBridge(
     private val paneIndex: Int,
     private val onEventCaptured: (sourcePane: Int, payloadJson: String) -> Unit
 ) {
@@ -120,10 +122,22 @@ class MultiAccountManager(
     var accountCount by mutableIntStateOf(1)
         private set
 
-    var isMultiSyncEnabled by mutableStateOf(false)
+    var isAutoMode by mutableStateOf(false)
+        private set
+
+    var isDarkMode by mutableStateOf(true)
         private set
 
     var isDesktopMode by mutableStateOf(false)
+        private set
+
+    var isTwoXSpeed by mutableStateOf(false)
+        private set
+
+    var forcedAppPackage by mutableStateOf<String?>(null)
+        private set
+
+    var forcedAppLabel by mutableStateOf<String?>(null)
         private set
 
     var lastActivePane by mutableIntStateOf(0)
@@ -133,14 +147,19 @@ class MultiAccountManager(
 
     fun getInitialUrl(): String = if (isDesktopMode) FACEBOOK_DESKTOP_URL else FACEBOOK_LOGIN_URL
 
+    fun getActivePaneUrl(): String? = webViews[lastActivePane]?.url ?: webViews[0]?.url
+
     fun updateAccountCount(newCount: Int) {
-        val clamped = newCount.coerceIn(1, 4)
+        val clamped = newCount.coerceIn(1, 3)
         val previous = accountCount
         accountCount = clamped
         if (clamped > 1 && previous == 1) {
-            isMultiSyncEnabled = true
+            isAutoMode = true
         } else if (clamped == 1) {
-            isMultiSyncEnabled = false
+            isAutoMode = false
+        }
+        if (lastActivePane >= clamped) {
+            lastActivePane = 0
         }
         val keysToRemove = webViews.keys.filter { it >= clamped }
         keysToRemove.forEach { idx ->
@@ -152,8 +171,27 @@ class MultiAccountManager(
         }
     }
 
-    fun setMultiSync(enabled: Boolean) {
-        isMultiSyncEnabled = if (accountCount > 1) enabled else false
+    fun updateAutoMode(enabled: Boolean) {
+        isAutoMode = if (accountCount > 1) enabled else false
+    }
+
+    fun updateDarkMode(enabled: Boolean) {
+        isDarkMode = enabled
+        for (idx in 0 until accountCount) {
+            webViews[idx]?.let { applyDarkModeCss(it, enabled) }
+        }
+    }
+
+    fun updateTwoXSpeed(enabled: Boolean) {
+        isTwoXSpeed = enabled
+        for (idx in 0 until accountCount) {
+            webViews[idx]?.let { applySpeedModeJs(it, enabled) }
+        }
+    }
+
+    fun selectForcedApp(app: InstalledFacebookApp?) {
+        forcedAppPackage = app?.packageName
+        forcedAppLabel = app?.label
     }
 
     fun updateDesktopMode(enabled: Boolean) {
@@ -197,7 +235,7 @@ class MultiAccountManager(
         webViews[paneIndex] = webView
         compactFlags[paneIndex] = isCompactWidth
 
-        // Pane 0 uses Default profile cleanly; Panes 1..3 use isolated named profiles when supported
+        // Pane 0 uses Default profile; Panes 1..2 use isolated named profiles when supported
         if (paneIndex > 0 && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
             val profileName = "nusha_acc_${paneIndex + 1}"
             try {
@@ -224,7 +262,6 @@ class MultiAccountManager(
         defaultUserAgents[paneIndex] = webView.settings.userAgentString
         applyViewSettings(webView, paneIndex, isCompactWidth, isDesktopMode)
 
-        // Native app feel: hide browser scrollbars & suppress browser long-press text selection menus
         webView.isVerticalScrollBarEnabled = false
         webView.isHorizontalScrollBarEnabled = false
         webView.isHapticFeedbackEnabled = true
@@ -239,10 +276,10 @@ class MultiAccountManager(
         }
 
         webView.addJavascriptInterface(
-            NushaSyncBridge(paneIndex) { sourcePane, payloadJson ->
+            EliteSyncBridge(paneIndex) { sourcePane, payloadJson ->
                 handleCapturedJsEvent(sourcePane, payloadJson)
             },
-            "NushaBridge"
+            "EliteBridge"
         )
     }
 
@@ -274,13 +311,13 @@ class MultiAccountManager(
                 userAgentString = mobileUa
                 useWideViewPort = isCompactWidth
                 loadWithOverviewMode = isCompactWidth
-                textZoom = if (isCompactWidth) 85 else 100
+                textZoom = if (isCompactWidth) 88 else 100
             }
         }
 
         when {
             desktopMode -> webView.setInitialScale(0)
-            isCompactWidth -> webView.setInitialScale(72)
+            isCompactWidth -> webView.setInitialScale(78)
             else -> webView.setInitialScale(0)
         }
     }
@@ -302,17 +339,197 @@ class MultiAccountManager(
     fun injectAppAndSyncScripts(webView: WebView) {
         webView.evaluateJavascript(APP_SHELL_JS, null)
         webView.evaluateJavascript(SYNC_LISTENER_JS, null)
+        applyDarkModeCss(webView, isDarkMode)
+        applySpeedModeJs(webView, isTwoXSpeed)
+    }
+
+    private fun applyDarkModeCss(webView: WebView, enabled: Boolean) {
+        val js = if (enabled) {
+            """
+            (function() {
+                var style = document.getElementById('elite-dark-mode');
+                if (!style) {
+                    style = document.createElement('style');
+                    style.id = 'elite-dark-mode';
+                    style.textContent = 'html { filter: invert(90%) hue-rotate(180deg) !important; background: #0d1117 !important; } img, video, [style*="background-image"] { filter: invert(100%) hue-rotate(180deg) !important; }';
+                    (document.head || document.documentElement).appendChild(style);
+                }
+            })();
+            """.trimIndent()
+        } else {
+            """
+            (function() {
+                var style = document.getElementById('elite-dark-mode');
+                if (style) style.remove();
+            })();
+            """.trimIndent()
+        }
+        webView.evaluateJavascript(js, null)
+    }
+
+    private fun applySpeedModeJs(webView: WebView, enabled: Boolean) {
+        val js = if (enabled) {
+            """
+            (function() {
+                window.__elite2x = true;
+                var style = document.getElementById('elite-2x-speed');
+                if (!style) {
+                    style = document.createElement('style');
+                    style.id = 'elite-2x-speed';
+                    style.textContent = '*, *::before, *::after { transition-duration: 0.001ms !important; animation-duration: 0.001ms !important; scroll-behavior: auto !important; touch-action: manipulation !important; }';
+                    (document.head || document.documentElement).appendChild(style);
+                }
+            })();
+            """.trimIndent()
+        } else {
+            """
+            (function() {
+                window.__elite2x = false;
+                var style = document.getElementById('elite-2x-speed');
+                if (style) style.remove();
+            })();
+            """.trimIndent()
+        }
+        webView.evaluateJavascript(js, null)
+    }
+
+    private fun getCookieManagerForPane(paneIndex: Int): CookieManager {
+        if (paneIndex > 0 && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            try {
+                val profileName = "nusha_acc_${paneIndex + 1}"
+                val profile = ProfileStore.getInstance().getProfile(profileName)
+                if (profile?.cookieManager != null) {
+                    return profile.cookieManager
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        return CookieManager.getInstance()
+    }
+
+    private fun collectFacebookCookies(paneIndex: Int): String {
+        val cm = getCookieManagerForPane(paneIndex)
+        cm.flush()
+        val domains = listOf(
+            "https://m.facebook.com",
+            "https://www.facebook.com",
+            "https://mbasic.facebook.com"
+        )
+        val merged = linkedMapOf<String, String>()
+        for (domain in domains) {
+            val raw = cm.getCookie(domain) ?: continue
+            raw.split(";").forEach { part ->
+                val trimmed = part.trim()
+                val eqIdx = trimmed.indexOf('=')
+                if (eqIdx > 0) {
+                    val key = trimmed.substring(0, eqIdx).trim()
+                    val value = trimmed.substring(eqIdx + 1).trim()
+                    if (key.isNotEmpty()) {
+                        merged[key] = value
+                    }
+                }
+            }
+        }
+        return merged.entries.joinToString("; ") { "${it.key}=${it.value}" }
+    }
+
+    fun copyActiveAccountCookies(onResult: (success: Boolean, message: String) -> Unit) {
+        val targetPane = lastActivePane.coerceIn(0, (accountCount - 1).coerceAtLeast(0))
+        val cookieStr = collectFacebookCookies(targetPane)
+        if (cookieStr.isNotBlank()) {
+            copyToClipboard("Facebook Cookies (FB #${targetPane + 1})", cookieStr)
+            val count = cookieStr.split(";").size
+            onResult(true, "FB #${targetPane + 1} Cookies copied ($count items)")
+            return
+        }
+
+        // Fallback to document.cookie via JS if CookieManager returned empty
+        val view = webViews[targetPane]
+        if (view == null) {
+            onResult(false, "No cookies found yet. Login first!")
+            return
+        }
+        view.evaluateJavascript("(function(){ return document.cookie || ''; })();") { result ->
+            val cleaned = decodeJsString(result)
+            if (cleaned.isNotBlank()) {
+                copyToClipboard("Facebook Cookies (FB #${targetPane + 1})", cleaned)
+                onResult(true, "FB #${targetPane + 1} Cookies copied!")
+            } else {
+                onResult(false, "No cookies found yet. Login first!")
+            }
+        }
+    }
+
+    fun copyActiveAccountUid(onResult: (success: Boolean, message: String) -> Unit) {
+        val targetPane = lastActivePane.coerceIn(0, (accountCount - 1).coerceAtLeast(0))
+        val cookies = collectFacebookCookies(targetPane)
+        val cookieUid = Regex("""(?:^|;\s*)c_user=(\d+)""").find(cookies)?.groupValues?.getOrNull(1)
+        if (!cookieUid.isNullOrBlank() && cookieUid != "0") {
+            copyToClipboard("Facebook UID (FB #${targetPane + 1})", cookieUid)
+            onResult(true, "UID copied: $cookieUid")
+            return
+        }
+
+        // Fallback: inspect JS globals / profile link in active WebView
+        val view = webViews[targetPane]
+        if (view == null) {
+            onResult(false, "Login to Facebook first to copy UID")
+            return
+        }
+        val uidExtractJs = """
+            (function() {
+                try {
+                    var m = (document.cookie || '').match(/c_user=(\d+)/);
+                    if (m && m[1] && m[1] !== '0') return m[1];
+                    var html = document.documentElement ? document.documentElement.innerHTML : '';
+                    var patterns = [
+                        /"USER_ID"\s*:\s*"(\d+)"/,
+                        /"actorID"\s*:\s*"(\d+)"/,
+                        /"ACCOUNT_ID"\s*:\s*"(\d+)"/,
+                        /profile\.php\?id=(\d+)/
+                    ];
+                    for (var i = 0; i < patterns.length; i++) {
+                        var hit = html.match(patterns[i]);
+                        if (hit && hit[1] && hit[1] !== '0') return hit[1];
+                    }
+                } catch (e) {}
+                return '';
+            })();
+        """.trimIndent()
+        view.evaluateJavascript(uidExtractJs) { result ->
+            val uid = decodeJsString(result)
+            if (uid.isNotBlank() && uid != "0") {
+                copyToClipboard("Facebook UID (FB #${targetPane + 1})", uid)
+                onResult(true, "UID copied: $uid")
+            } else {
+                onResult(false, "UID not found. Please login to Facebook first.")
+            }
+        }
+    }
+
+    private fun decodeJsString(raw: String?): String {
+        if (raw == null || raw == "null") return ""
+        return try {
+            org.json.JSONTokener(raw).nextValue()?.toString()?.trim() ?: ""
+        } catch (_: Throwable) {
+            raw.trim().trim('"')
+        }
+    }
+
+    private fun copyToClipboard(label: String, text: String) {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
     }
 
     fun onPaneNavigated(sourcePane: Int, url: String?) {
-        if (!isMultiSyncEnabled || accountCount <= 1) return
+        if (!isAutoMode || accountCount <= 1) return
         if (sourcePane != lastActivePane) return
         if (System.currentTimeMillis() - lastUserInteractionMs > 4000L) return
         val targetPath = extractSyncableFacebookPath(url) ?: return
 
-        // After a brief settle delay, verify other panes also reached this route if they missed a SPA/navigation
+        val delay = if (isTwoXSpeed) 150L else 600L
         mainHandler.postDelayed({
-            if (!isMultiSyncEnabled || accountCount <= 1) return@postDelayed
+            if (!isAutoMode || accountCount <= 1) return@postDelayed
             if (sourcePane != lastActivePane) return@postDelayed
             for (idx in 0 until accountCount) {
                 if (idx == sourcePane) continue
@@ -323,7 +540,7 @@ class MultiAccountManager(
                     other.loadUrl(base + targetPath)
                 }
             }
-        }, 650L)
+        }, delay)
     }
 
     private fun extractSyncableFacebookPath(rawUrl: String?): String? {
@@ -363,7 +580,7 @@ class MultiAccountManager(
     }
 
     private fun mirrorDragTouchEvent(sourcePane: Int, ev: MotionEvent) {
-        if (!isMultiSyncEnabled || accountCount <= 1) return
+        if (!isAutoMode || accountCount <= 1) return
         val sourceView = webViews[sourcePane] ?: return
         val srcW = sourceView.width
         val srcH = sourceView.height
@@ -396,10 +613,11 @@ class MultiAccountManager(
         mainHandler.post {
             lastActivePane = sourcePane
             lastUserInteractionMs = System.currentTimeMillis()
-            if (!isMultiSyncEnabled || accountCount <= 1) return@post
+            if (!isAutoMode || accountCount <= 1) return@post
 
             val quoted = JSONObject.quote(payloadJson)
-            val script = "window.__nushaReplay && window.__nushaReplay($quoted);"
+            val replayDelay = if (isTwoXSpeed) 8 else 55
+            val script = "window.__eliteReplay && window.__eliteReplay($quoted, $replayDelay);"
             for (idx in 0 until accountCount) {
                 if (idx != sourcePane) {
                     webViews[idx]?.evaluateJavascript(script, null)
@@ -448,7 +666,7 @@ class MultiAccountManager(
     }
 
     fun handleSystemBack(): Boolean {
-        if (isMultiSyncEnabled && accountCount > 1) {
+        if (isAutoMode && accountCount > 1) {
             var wentBack = false
             for (idx in 0 until accountCount) {
                 if (webViews[idx]?.canGoBack() == true) {
@@ -487,7 +705,7 @@ class MultiAccountManager(
         if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
             try {
                 val store = ProfileStore.getInstance()
-                for (i in 2..4) {
+                for (i in 2..3) {
                     store.getProfile("nusha_acc_$i")?.let { profile ->
                         profile.webStorage.deleteAllData()
                         profile.cookieManager.removeAllCookies {
@@ -514,14 +732,13 @@ class MultiAccountManager(
     }
 
     companion object {
-        // Makes Facebook WebView look & behave like a native mobile Facebook app instead of a web browser
         private val APP_SHELL_JS = """
             (function() {
-                if (window.__nushaAppStyled) return;
-                window.__nushaAppStyled = true;
+                if (window.__eliteAppStyled) return;
+                window.__eliteAppStyled = true;
 
                 var style = document.createElement('style');
-                style.id = 'nusha-app-shell-style';
+                style.id = 'elite-app-shell-style';
                 style.textContent = [
                     'html, body { overscroll-behavior-y: contain !important; -webkit-tap-highlight-color: transparent !important; }',
                     '::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }',
@@ -532,13 +749,11 @@ class MultiAccountManager(
             })();
         """.trimIndent()
 
-        // Semantic DOM click + text input + Enter + SPA navigation sync
-        // (Native MotionEvent handles drags/scrolls while semantic DOM matching handles taps accurately even if button Y-positions differ!)
         private val SYNC_LISTENER_JS = """
             (function() {
-                if (window.__nushaHooked) return;
-                window.__nushaHooked = true;
-                window.__nushaReplaying = false;
+                if (window.__eliteHooked) return;
+                window.__eliteHooked = true;
+                window.__eliteReplaying = false;
 
                 function getCssPath(el) {
                     if (!el || el.nodeType !== 1) return '';
@@ -704,9 +919,8 @@ class MultiAccountManager(
                     }
                 }
 
-                // 1. Capture Taps / Clicks semantically
                 document.addEventListener('click', function(e) {
-                    if (window.__nushaReplaying) return;
+                    if (window.__eliteReplaying) return;
                     if (!e.isTrusted) return;
                     var target = e.target && e.target.closest
                         ? (e.target.closest('button, a, input, select, textarea, label, [role="button"], [role="link"], [role="menuitem"], [role="tab"], [role="switch"], [role="checkbox"], [data-sigil], [tabindex]') || e.target)
@@ -718,12 +932,11 @@ class MultiAccountManager(
                         desc.xRatio = e.clientX / window.innerWidth;
                         desc.yRatio = e.clientY / window.innerHeight;
                     }
-                    NushaBridge.onAction(JSON.stringify(desc));
+                    EliteBridge.onAction(JSON.stringify(desc));
                 }, true);
 
-                // 2. Capture Text Inputs & Changes
                 function emitInput(e) {
-                    if (window.__nushaReplaying) return;
+                    if (window.__eliteReplaying) return;
                     var target = e.target;
                     if (!target) return;
                     var isEditable = target.isContentEditable;
@@ -734,26 +947,24 @@ class MultiAccountManager(
                     desc.isContentEditable = !!isEditable;
                     desc.value = isEditable ? (target.innerText || '') : (target.value || '');
                     desc.checked = !!target.checked;
-                    NushaBridge.onAction(JSON.stringify(desc));
+                    EliteBridge.onAction(JSON.stringify(desc));
                 }
                 document.addEventListener('input', emitInput, true);
                 document.addEventListener('change', emitInput, true);
 
-                // 3. Capture Enter Key
                 document.addEventListener('keydown', function(e) {
-                    if (window.__nushaReplaying) return;
+                    if (window.__eliteReplaying) return;
                     if (e.key === 'Enter' && e.target) {
                         var desc = buildDescriptor(e.target);
                         desc.type = 'enter';
-                        NushaBridge.onAction(JSON.stringify(desc));
+                        EliteBridge.onAction(JSON.stringify(desc));
                     }
                 }, true);
 
-                // Replay Handler
-                window.__nushaReplay = function(jsonStr) {
+                window.__eliteReplay = function(jsonStr, delayMs) {
                     try {
                         var data = JSON.parse(jsonStr);
-                        window.__nushaReplaying = true;
+                        window.__eliteReplaying = true;
                         if (data.type === 'click') {
                             var el = findElement(data);
                             if (el) {
@@ -798,8 +1009,8 @@ class MultiAccountManager(
                     } catch (err) {
                     } finally {
                         setTimeout(function() {
-                            window.__nushaReplaying = false;
-                        }, 60);
+                            window.__eliteReplaying = false;
+                        }, delayMs || 55);
                     }
                 };
             })();

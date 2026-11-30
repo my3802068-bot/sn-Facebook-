@@ -107,13 +107,14 @@ fun FacebookPaneView(
         color = Color(0xFF121316)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Compact header bar when 2-4 panes are visible
+            // Compact header bar when 2-3 panes are visible
             if (totalPanes > 1) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(26.dp)
-                        .background(Color(0xFF16181D))
+                        .height(28.dp)
+                        .background(Color(0xFF0E1525))
+                        .clickable { onPaneTouched(paneIndex) }
                         .padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -130,15 +131,15 @@ fun FacebookPaneView(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "FB #${paneIndex + 1}",
-                            color = if (isLastActive) Color.White else Color(0xFFB0B3B8),
+                            color = if (isLastActive) Color.White else Color(0xFF94A3B8),
                             fontSize = 11.sp,
                             fontWeight = if (isLastActive) FontWeight.Bold else FontWeight.Medium
                         )
-                        if (isMultiSyncEnabled && isLastActive) {
+                        if (isLastActive) {
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "SYNC",
-                                color = Color(0xFF10B981),
+                                text = if (isMultiSyncEnabled) "AUTO" else "ACTIVE",
+                                color = if (isMultiSyncEnabled) Color(0xFF10B981) else Color(0xFF38BDF8),
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -216,6 +217,17 @@ fun FacebookPaneView(
                                     request: WebResourceRequest?
                                 ): Boolean {
                                     val urlStr = request?.url?.toString() ?: return false
+                                    val forcedPkg = manager.forcedAppPackage
+                                    if (forcedPkg != null && request.isForMainFrame &&
+                                        (urlStr.startsWith("fb://") ||
+                                            urlStr.contains("facebook.com/groups", ignoreCase = true) ||
+                                            urlStr.contains("facebook.com/share", ignoreCase = true) ||
+                                            urlStr.contains("fb.me/", ignoreCase = true))
+                                    ) {
+                                        if (FacebookAppHelper.openInFacebookApp(ctx, forcedPkg, urlStr)) {
+                                            return true
+                                        }
+                                    }
                                     if (urlStr.startsWith("http://") || urlStr.startsWith("https://")) {
                                         return false
                                     }

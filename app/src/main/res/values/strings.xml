@@ -1,12 +1,14 @@
 <resources>
-    <string name="app_name">Nusha Lite 2</string>
-    <string name="menu_options">More options</string>
-    <string name="multiple_account">Multiple Account</string>
-    <string name="multi_sync_label">Multiple Sync</string>
-    <string name="sync_on">ON</string>
-    <string name="sync_off">OFF</string>
-    <string name="reload_page">Reload</string>
+    <string name="app_name">E lite</string>
     <string name="clear_data">Clear Data</string>
-    <string name="reloading_toast">Reloading Facebook…</string>
-    <string name="data_cleared_toast">All Facebook data &amp; cookies cleared!</string>
+    <string name="force_app">Force FB App</string>
+    <string name="more_options">More Options</string>
+    <string name="uid_copy">UID Copy</string>
+    <string name="cookies_copy">Cookies Copy</string>
+    <string name="dark_mode">Dark Mode</string>
+    <string name="desktop_site">Desktop Site</string>
+    <string name="speed_2x">2× Speed</string>
+    <string name="auto_mode">Auto Mode</string>
+    <string name="developed_by_shakib">Developed by Shakib</string>
+    <string name="telegram_handle">\@shakib_Ahmed_007</string>
 </resources>
