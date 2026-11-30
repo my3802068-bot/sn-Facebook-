@@ -218,6 +218,55 @@ fun EliteApp() {
                     }
                 )
 
+                // Top Control Deck (Right below Top Bar, above Facebook pages):
+                // Row 1 (Above action buttons): Dark Mode (OFF/ON) & Desktop Site (OFF/ON)
+                // Row 2 (Action buttons): UID Copy, Cookies Copy, and 2x Speed
+                EliteBottomControls(
+                    isDarkMode = manager.isDarkMode,
+                    isDesktopMode = manager.isDesktopMode,
+                    isTwoXSpeed = manager.isTwoXSpeed,
+                    activePaneNumber = manager.lastActivePane + 1,
+                    totalPanes = manager.accountCount,
+                    onToggleDarkMode = { enabled ->
+                        manager.updateDarkMode(enabled)
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar(
+                                if (enabled) "Dark Mode ON" else "Dark Mode OFF"
+                            )
+                        }
+                    },
+                    onToggleDesktopMode = { enabled ->
+                        manager.updateDesktopMode(enabled)
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar(
+                                if (enabled) "Desktop Site ON" else "Desktop Site OFF"
+                            )
+                        }
+                    },
+                    onCopyUid = {
+                        manager.copyActiveAccountUid { _, msg ->
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar(msg)
+                            }
+                        }
+                    },
+                    onCopyCookies = {
+                        manager.copyActiveAccountCookies { _, msg ->
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar(msg)
+                            }
+                        }
+                    },
+                    onToggleTwoXSpeed = { enabled ->
+                        manager.updateTwoXSpeed(enabled)
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar(
+                                if (enabled) "2× Speed Mode ON" else "2× Speed Mode OFF"
+                            )
+                        }
+                    }
+                )
+
                 // Multi-Account Home Page Grid (1 to 3 Facebook panes)
                 val count = manager.accountCount
                 Box(
@@ -284,55 +333,6 @@ fun EliteApp() {
                         }
                     }
                 }
-
-                // Bottom Control Deck:
-                // Row 1 (Above action buttons): Dark Mode (OFF/ON) & Desktop Site (OFF/ON)
-                // Row 2 (Action buttons): UID Copy, Cookies Copy, and 2x Speed
-                EliteBottomControls(
-                    isDarkMode = manager.isDarkMode,
-                    isDesktopMode = manager.isDesktopMode,
-                    isTwoXSpeed = manager.isTwoXSpeed,
-                    activePaneNumber = manager.lastActivePane + 1,
-                    totalPanes = manager.accountCount,
-                    onToggleDarkMode = { enabled ->
-                        manager.updateDarkMode(enabled)
-                        coroutineScope.launch {
-                            snackbarHostState.showSnackbar(
-                                if (enabled) "Dark Mode ON" else "Dark Mode OFF"
-                            )
-                        }
-                    },
-                    onToggleDesktopMode = { enabled ->
-                        manager.updateDesktopMode(enabled)
-                        coroutineScope.launch {
-                            snackbarHostState.showSnackbar(
-                                if (enabled) "Desktop Site ON" else "Desktop Site OFF"
-                            )
-                        }
-                    },
-                    onCopyUid = {
-                        manager.copyActiveAccountUid { _, msg ->
-                            coroutineScope.launch {
-                                snackbarHostState.showSnackbar(msg)
-                            }
-                        }
-                    },
-                    onCopyCookies = {
-                        manager.copyActiveAccountCookies { _, msg ->
-                            coroutineScope.launch {
-                                snackbarHostState.showSnackbar(msg)
-                            }
-                        }
-                    },
-                    onToggleTwoXSpeed = { enabled ->
-                        manager.updateTwoXSpeed(enabled)
-                        coroutineScope.launch {
-                            snackbarHostState.showSnackbar(
-                                if (enabled) "2× Speed Mode ON" else "2× Speed Mode OFF"
-                            )
-                        }
-                    }
-                )
             }
         }
 

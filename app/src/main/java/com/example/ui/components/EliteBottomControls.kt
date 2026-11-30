@@ -59,8 +59,6 @@ fun EliteBottomControls(
                 .fillMaxWidth()
                 .background(Color(0xFF0A0F1A))
         ) {
-            HorizontalDivider(color = Color(0xFF1A2438), thickness = 1.dp)
-
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -257,6 +255,8 @@ fun EliteBottomControls(
                     }
                 }
             }
+
+            HorizontalDivider(color = Color(0xFF1A2438), thickness = 1.dp)
         }
     }
 }
