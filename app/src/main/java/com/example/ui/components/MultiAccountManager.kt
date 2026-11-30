@@ -192,6 +192,65 @@ class MultiAccountManager(
     fun selectForcedApp(app: InstalledFacebookApp?) {
         forcedAppPackage = app?.packageName
         forcedAppLabel = app?.label
+        for (idx in 0 until accountCount) {
+            val view = webViews[idx] ?: continue
+            val isCompact = compactFlags[idx] ?: false
+            applyViewSettings(view, idx, isCompact, isDesktopMode)
+        }
+    }
+
+    fun runForceInsideElite(app: InstalledFacebookApp?, rawTargetUrl: String?) {
+        if (app != null) {
+            forcedAppPackage = app.packageName
+            forcedAppLabel = app.label
+        }
+        val targetUrl = resolveInsideFacebookUrl(rawTargetUrl)
+        for (idx in 0 until accountCount) {
+            val view = webViews[idx] ?: continue
+            val isCompact = compactFlags[idx] ?: false
+            applyViewSettings(view, idx, isCompact, isDesktopMode)
+            if (targetUrl != null) {
+                if (isAutoMode || idx == lastActivePane) {
+                    view.loadUrl(targetUrl)
+                }
+            } else if (view.url.isNullOrBlank() || view.url == "about:blank") {
+                view.loadUrl(getInitialUrl())
+            } else if (idx == lastActivePane || isAutoMode) {
+                view.reload()
+            }
+        }
+    }
+
+    fun resolveInsideFacebookUrl(rawUrl: String?): String? {
+        val trimmed = rawUrl?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val base = if (isDesktopMode) "https://www.facebook.com" else "https://m.facebook.com"
+        return when {
+            trimmed.startsWith("http://") || trimmed.startsWith("https://") -> trimmed
+            trimmed.startsWith("fb://facewebmodal/f") -> {
+                try {
+                    val uri = Uri.parse(trimmed)
+                    uri.getQueryParameter("href") ?: "$base/"
+                } catch (_: Throwable) {
+                    "$base/"
+                }
+            }
+            trimmed.startsWith("fb://group/") -> {
+                val id = trimmed.removePrefix("fb://group/").trim('/')
+                "$base/groups/$id"
+            }
+            trimmed.startsWith("fb://profile/") -> {
+                val id = trimmed.removePrefix("fb://profile/").trim('/')
+                "$base/profile.php?id=$id"
+            }
+            trimmed.startsWith("fb://page/") -> {
+                val id = trimmed.removePrefix("fb://page/").trim('/')
+                "$base/$id"
+            }
+            trimmed.startsWith("fb://") -> "$base/"
+            trimmed.contains("facebook.com", ignoreCase = true) || trimmed.contains("fb.me", ignoreCase = true) ->
+                "https://$trimmed"
+            else -> "$base/$trimmed"
+        }
     }
 
     fun updateDesktopMode(enabled: Boolean) {
@@ -289,7 +348,15 @@ class MultiAccountManager(
         isCompactWidth: Boolean,
         desktopMode: Boolean
     ) {
-        val mobileUa = defaultUserAgents[paneIndex] ?: webView.settings.userAgentString
+        val baseMobileUa = defaultUserAgents[paneIndex] ?: webView.settings.userAgentString
+        val forcedPkg = forcedAppPackage
+        val effectiveMobileUa = when {
+            forcedPkg == null -> baseMobileUa
+            forcedPkg.contains("lite", ignoreCase = true) ->
+                "$baseMobileUa [FBAN/FBLite;FBPN/$forcedPkg]"
+            else ->
+                "$baseMobileUa [FBAN/FB4A;FBPN/$forcedPkg]"
+        }
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -308,7 +375,7 @@ class MultiAccountManager(
                 loadWithOverviewMode = true
                 textZoom = 100
             } else {
-                userAgentString = mobileUa
+                userAgentString = effectiveMobileUa
                 useWideViewPort = isCompactWidth
                 loadWithOverviewMode = isCompactWidth
                 textZoom = if (isCompactWidth) 88 else 100

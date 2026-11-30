@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Language
@@ -60,7 +59,7 @@ fun ForceFacebookAppSheet(
     currentPageUrl: String?,
     onRefreshApps: () -> Unit,
     onSelectApp: (InstalledFacebookApp?) -> Unit,
-    onLaunchFaceJoin: (packageName: String, targetUrl: String?) -> Unit,
+    onRunInsideElite: (app: InstalledFacebookApp?, targetUrl: String?) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -87,7 +86,10 @@ fun ForceFacebookAppSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Box(
                         modifier = Modifier
                             .size(36.dp)
@@ -105,13 +107,13 @@ fun ForceFacebookAppSheet(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "Force Facebook App",
+                            text = "Force Join (Inside E lite)",
                             color = Color.White,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Select any Facebook app on phone to use / Face Join",
+                            text = "Select any Facebook app to run inside E lite without leaving",
                             color = Color(0xFF94A3B8),
                             fontSize = 11.sp
                         )
@@ -134,13 +136,12 @@ fun ForceFacebookAppSheet(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Optional Face Join Link Input
             OutlinedTextField(
                 value = joinLinkInput,
                 onValueChange = { joinLinkInput = it },
                 placeholder = {
                     Text(
-                        text = "Facebook / Face Join link (optional)",
+                        text = "Paste Facebook / Face Join link (optional)",
                         color = Color(0xFF64748B),
                         fontSize = 12.sp
                     )
@@ -172,7 +173,10 @@ fun ForceFacebookAppSheet(
                 item {
                     val isBuiltInSelected = selectedPackage == null
                     Surface(
-                        onClick = { onSelectApp(null) },
+                        onClick = {
+                            onSelectApp(null)
+                            onRunInsideElite(null, joinLinkInput)
+                        },
                         shape = RoundedCornerShape(14.dp),
                         color = if (isBuiltInSelected) Color(0xFF17253D) else Color(0xFF141B29),
                         border = BorderStroke(
@@ -211,13 +215,13 @@ fun ForceFacebookAppSheet(
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column {
                                     Text(
-                                        text = "E lite Built-in Browser",
+                                        text = "E lite Default",
                                         color = Color.White,
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
-                                        text = "Use multi-pane workspace inside E lite",
+                                        text = "Standard multi-pane mode inside E lite",
                                         color = Color(0xFF94A3B8),
                                         fontSize = 11.sp
                                     )
@@ -244,7 +248,7 @@ fun ForceFacebookAppSheet(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "No external Facebook apps detected on this device. Install Facebook or Facebook Lite to force-launch directly.",
+                                text = "No external Facebook apps found on this device. E lite Built-in mode is active.",
                                 color = Color(0xFF94A3B8),
                                 fontSize = 12.sp,
                                 modifier = Modifier.padding(14.dp)
@@ -255,7 +259,10 @@ fun ForceFacebookAppSheet(
                     items(installedApps, key = { it.packageName }) { app ->
                         val isSelected = selectedPackage == app.packageName
                         Surface(
-                            onClick = { onSelectApp(app) },
+                            onClick = {
+                                onSelectApp(app)
+                                onRunInsideElite(app, joinLinkInput)
+                            },
                             shape = RoundedCornerShape(14.dp),
                             color = if (isSelected) Color(0xFF17253D) else Color(0xFF141B29),
                             border = BorderStroke(
@@ -343,15 +350,18 @@ fun ForceFacebookAppSheet(
                                 OutlinedButton(
                                     onClick = {
                                         onSelectApp(app)
-                                        onLaunchFaceJoin(app.packageName, joinLinkInput)
+                                        onRunInsideElite(app, joinLinkInput)
                                     },
                                     shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, Color(0xFF2AABEE)),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isSelected) Color(0xFF10B981) else Color(0xFF2AABEE)
+                                    ),
                                     modifier = Modifier.height(36.dp)
                                 ) {
                                     Text(
-                                        text = if (isSelected) "Use" else "Select",
-                                        color = Color(0xFF38BDF8),
+                                        text = if (isSelected) "Active" else "Use Here",
+                                        color = if (isSelected) Color(0xFF34D399) else Color(0xFF38BDF8),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -362,30 +372,34 @@ fun ForceFacebookAppSheet(
                 }
             }
 
-            if (selectedPackage != null) {
-                Spacer(modifier = Modifier.height(14.dp))
-                Button(
-                    onClick = { onLaunchFaceJoin(selectedPackage, joinLinkInput) },
-                    colors = ButtonDefaults.buttonColors(containerColor = FbBlue),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("face_join_launch_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Face Join • Open in Selected Facebook",
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+            Spacer(modifier = Modifier.height(14.dp))
+            val selectedApp = installedApps.find { it.packageName == selectedPackage }
+            Button(
+                onClick = { onRunInsideElite(selectedApp, joinLinkInput) },
+                colors = ButtonDefaults.buttonColors(containerColor = FbBlue),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("face_join_run_inside_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Bolt,
+                    contentDescription = null,
+                    tint = Color(0xFFFACC15),
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (selectedApp != null) {
+                        "Run ${selectedApp.label} Inside E lite"
+                    } else {
+                        "Face Join • Run Inside E lite"
+                    },
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }

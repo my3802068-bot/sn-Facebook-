@@ -217,19 +217,15 @@ fun FacebookPaneView(
                                     request: WebResourceRequest?
                                 ): Boolean {
                                     val urlStr = request?.url?.toString() ?: return false
-                                    val forcedPkg = manager.forcedAppPackage
-                                    if (forcedPkg != null && request.isForMainFrame &&
-                                        (urlStr.startsWith("fb://") ||
-                                            urlStr.contains("facebook.com/groups", ignoreCase = true) ||
-                                            urlStr.contains("facebook.com/share", ignoreCase = true) ||
-                                            urlStr.contains("fb.me/", ignoreCase = true))
-                                    ) {
-                                        if (FacebookAppHelper.openInFacebookApp(ctx, forcedPkg, urlStr)) {
-                                            return true
-                                        }
-                                    }
                                     if (urlStr.startsWith("http://") || urlStr.startsWith("https://")) {
                                         return false
+                                    }
+                                    if (urlStr.startsWith("fb://")) {
+                                        val resolved = manager.resolveInsideFacebookUrl(urlStr)
+                                        if (!resolved.isNullOrBlank()) {
+                                            view?.loadUrl(resolved)
+                                        }
+                                        return true
                                     }
                                     if (urlStr.startsWith("intent://")) {
                                         try {
@@ -247,7 +243,7 @@ fun FacebookPaneView(
                                         }
                                         return true
                                     }
-                                    // Keep fb://, market://, etc. inside the app without ERR_UNKNOWN_URL_SCHEME
+                                    // Keep everything inside E lite without leaving the app
                                     return true
                                 }
 

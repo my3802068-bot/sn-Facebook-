@@ -347,22 +347,17 @@ fun EliteApp() {
                 },
                 onSelectApp = { app ->
                     manager.selectForcedApp(app)
+                },
+                onRunInsideElite = { app, url ->
+                    manager.runForceInsideElite(app, url)
+                    showForceSheet = false
                     coroutineScope.launch {
                         val msg = if (app == null) {
-                            "Using E lite Built-in Browser"
+                            "Running E lite Default inside app"
                         } else {
-                            "Selected ${app.label} for Force Join"
+                            "Running ${app.label} inside E lite"
                         }
                         snackbarHostState.showSnackbar(msg)
-                    }
-                },
-                onLaunchFaceJoin = { pkg, url ->
-                    val opened = FacebookAppHelper.openInFacebookApp(context, pkg, url)
-                    showForceSheet = false
-                    if (!opened) {
-                        coroutineScope.launch {
-                            snackbarHostState.showSnackbar("Unable to launch selected Facebook app")
-                        }
                     }
                 },
                 onDismiss = { showForceSheet = false }
