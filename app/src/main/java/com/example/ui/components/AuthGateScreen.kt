@@ -53,17 +53,20 @@ import com.example.ui.theme.FbBlue
 @Composable
 fun AuthGateScreen(
     onAuthSuccess: () -> Unit,
+    canAttemptAutoSignIn: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
-    var isCheckingSilent by remember { mutableStateOf(true) }
+    var isCheckingSilent by remember { mutableStateOf(false) }
     var isSigningIn by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(canAttemptAutoSignIn) {
+        if (!canAttemptAutoSignIn || isSigningIn) return@LaunchedEffect
+        isCheckingSilent = true
         CredentialAuthHelper.attemptAutoSignIn(
             context = context,
             credentialManager = credentialManager,
@@ -207,6 +210,7 @@ fun AuthGateScreen(
                 Button(
                     onClick = {
                         errorMessage = null
+                        isCheckingSilent = false
                         isSigningIn = true
                         CredentialAuthHelper.onGoogleSignInClicked(
                             context = context,
@@ -225,7 +229,7 @@ fun AuthGateScreen(
                             }
                         )
                     },
-                    enabled = !isSigningIn && !isCheckingSilent,
+                    enabled = !isSigningIn,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color(0xFF2AABEE),
                         contentColor = Color.White
@@ -236,7 +240,7 @@ fun AuthGateScreen(
                         .height(52.dp)
                         .testTag("google_sign_in_button")
                 ) {
-                    if (isSigningIn || isCheckingSilent) {
+                    if (isSigningIn) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(22.dp),
                             color = Color.White,
@@ -244,7 +248,7 @@ fun AuthGateScreen(
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = if (isCheckingSilent) "Checking account..." else "Signing in...",
+                            text = "Signing in...",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
                         )

@@ -282,9 +282,16 @@ fun FacebookPaneView(
                                     error: WebResourceError?
                                 ) {
                                     super.onReceivedError(view, request, error)
+                                    val code = error?.errorCode ?: 0
+                                    val desc = error?.description?.toString().orEmpty()
+                                    if (code == WebViewClient.ERROR_UNKNOWN ||
+                                        desc.contains("ERR_ABORTED", ignoreCase = true)
+                                    ) {
+                                        return
+                                    }
                                     if (request?.isForMainFrame == true) {
                                         manager.paneErrors[paneIndex] =
-                                            error?.description?.toString() ?: "Unable to connect to Facebook"
+                                            desc.ifBlank { "Unable to connect to Facebook" }
                                     }
                                 }
                             }

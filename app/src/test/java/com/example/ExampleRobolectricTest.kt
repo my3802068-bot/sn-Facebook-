@@ -2,9 +2,10 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import com.example.model.FacebookSampleData
+import com.example.data.CountryFlagHelper
+import com.example.data.EliteFirebaseRepository
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -15,17 +16,29 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class ExampleRobolectricTest {
 
-  @Test
-  fun `read string from context`() {
-    val context = ApplicationProvider.getApplicationContext<Context>()
-    val appName = context.getString(R.string.app_name)
-    assertEquals("SN Facebook", appName)
-  }
+    @Test
+    fun `read app name from context`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val appName = context.getString(R.string.app_name)
+        assertEquals("E lite", appName)
+    }
 
-  @Test
-  fun `verify sample data availability`() {
-    assertTrue(FacebookSampleData.stories.isNotEmpty())
-    assertTrue(FacebookSampleData.posts.isNotEmpty())
-    assertNotNull(FacebookSampleData.posts.first().content)
-  }
+    @Test
+    fun `device key is generated and persisted per user`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val keyA1 = EliteFirebaseRepository.getOrCreateLocalDeviceKey(context, "user_alpha_1")
+        val keyA2 = EliteFirebaseRepository.getOrCreateLocalDeviceKey(context, "user_alpha_1")
+        val keyB = EliteFirebaseRepository.getOrCreateLocalDeviceKey(context, "user_beta_2")
+
+        assertTrue(keyA1.startsWith("ELITE-"))
+        assertEquals(keyA1, keyA2)
+        assertNotEquals(keyA1, keyB)
+    }
+
+    @Test
+    fun `country flag helper resolves country and dial codes`() {
+        assertEquals("🇧🇩", CountryFlagHelper.flagFor("Bangladesh", "88017XXX"))
+        assertEquals("🇨🇮", CountryFlagHelper.flagFor("Ivory Coast", "22501XXX"))
+        assertEquals("🇹🇬", CountryFlagHelper.flagFor("", "22890XXX"))
+    }
 }

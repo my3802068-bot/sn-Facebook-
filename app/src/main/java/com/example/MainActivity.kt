@@ -114,7 +114,10 @@ fun EliteRootApp() {
     ) {
         val user = currentUser
         if (user == null) {
-            AuthGateScreen(onAuthSuccess = { })
+            AuthGateScreen(
+                onAuthSuccess = { },
+                canAttemptAutoSignIn = !showIntroSplash
+            )
         } else {
             key(user.uid) {
                 val eliteViewModel: EliteViewModel = viewModel(
@@ -126,7 +129,7 @@ fun EliteRootApp() {
                             }
                             val dbId = app.getString(R.string.firestore_database_id)
                             val db = FirebaseFirestore.getInstance(dbId)
-                            val deviceKey = EliteFirebaseRepository.getOrCreateLocalDeviceKey(app)
+                            val deviceKey = EliteFirebaseRepository.getOrCreateLocalDeviceKey(app, user.uid)
                             val deviceName = EliteFirebaseRepository.getDeviceModelName()
                             EliteViewModel(
                                 repository = EliteFirebaseRepository(db),

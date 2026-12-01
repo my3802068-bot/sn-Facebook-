@@ -96,7 +96,7 @@ service cloud.firestore {
     match /device_keys/{deviceKey} {
       allow get: if isValidId(deviceKey) &&
                     isSignedIn() &&
-                    (isAdmin() || existing().ownerUid == request.auth.uid);
+                    (isAdmin() || resource == null || existing().ownerUid == request.auth.uid);
 
       allow list: if isSignedIn() &&
                      (isAdmin() || existing().ownerUid == request.auth.uid);

@@ -319,19 +319,44 @@ class EliteFirebaseRepository(
         private const val PREFS_NAME = "elite_device_license_prefs"
         private const val KEY_DEVICE_LICENSE = "device_license_key_v1"
 
-        fun getOrCreateLocalDeviceKey(context: Context): String {
+        private const val KEY_DEVICE_LICENSE_OWNER = "device_license_key_owner_uid"
+
+        fun getOrCreateLocalDeviceKey(context: Context, userId: String = ""): String {
             val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val existing = prefs.getString(KEY_DEVICE_LICENSE, null)
-            if (!existing.isNullOrBlank() && existing.matches(Regex("^[a-zA-Z0-9_\\-]{6,64}$"))) {
-                return existing
+            val scopedPrefKey = if (userId.isNotBlank()) "${KEY_DEVICE_LICENSE}_${userId.take(16)}" else KEY_DEVICE_LICENSE
+            val existingScoped = prefs.getString(scopedPrefKey, null)
+            if (!existingScoped.isNullOrBlank() && existingScoped.matches(Regex("^[a-zA-Z0-9_\\-]{6,64}$"))) {
+                return existingScoped
             }
+
+            if (userId.isNotBlank()) {
+                val legacy = prefs.getString(KEY_DEVICE_LICENSE, null)
+                val legacyOwner = prefs.getString(KEY_DEVICE_LICENSE_OWNER, null)
+                if (!legacy.isNullOrBlank() &&
+                    legacy.matches(Regex("^[a-zA-Z0-9_\\-]{6,64}$")) &&
+                    (legacyOwner.isNullOrBlank() || legacyOwner == userId)
+                ) {
+                    prefs.edit()
+                        .putString(scopedPrefKey, legacy)
+                        .putString(KEY_DEVICE_LICENSE_OWNER, userId)
+                        .apply()
+                    return legacy
+                }
+            }
+
             val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
             val rng = SecureRandom()
             fun block(len: Int): String = buildString {
                 repeat(len) { append(alphabet[rng.nextInt(alphabet.length)]) }
             }
             val generated = "ELITE-${block(4)}-${block(4)}-${block(4)}"
-            prefs.edit().putString(KEY_DEVICE_LICENSE, generated).apply()
+            prefs.edit().apply {
+                putString(scopedPrefKey, generated)
+                if (userId.isNotBlank() && prefs.getString(KEY_DEVICE_LICENSE_OWNER, null).isNullOrBlank()) {
+                    putString(KEY_DEVICE_LICENSE, generated)
+                    putString(KEY_DEVICE_LICENSE_OWNER, userId)
+                }
+            }.apply()
             return generated
         }
 

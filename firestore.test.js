@@ -75,6 +75,9 @@ test("Regular user can register pending device key and query own keys, but canno
   const past = new Date(Date.now() - 5000);
   const keyId = "ELITE-AAAA-BBBB-CCCC";
 
+  // Pre-registration get() on non-existent doc must succeed so app can check & create key
+  await assertSucceeds(aliceDb.collection("device_keys").doc(keyId).get());
+
   // Valid Kotlin-mirrored create payload (no `id` field, no `approvedBy`)
   await assertSucceeds(
     aliceDb.collection("device_keys").doc(keyId).set({

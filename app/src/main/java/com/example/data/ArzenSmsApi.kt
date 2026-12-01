@@ -136,7 +136,20 @@ class ArzenSmsApi {
                         )
                     }
 
-                    val json = JSONObject(raw)
+                    val json = try {
+                        JSONObject(raw)
+                    } catch (_: Throwable) {
+                        if (response.code in listOf(429, 502, 503, 504) && attempt < maxRetries) {
+                            delay((1L shl attempt) * 1000L)
+                            return@use
+                        }
+                        return@withContext Result.failure(
+                            ArzenApiException(
+                                code = "http_${response.code}",
+                                message = "Unexpected server response (${response.code})"
+                            )
+                        )
+                    }
                     if (json.optBoolean("ok", false)) {
                         val data = json.opt("data") ?: JSONObject()
                         return@withContext Result.success(data)
@@ -169,7 +182,7 @@ class ArzenSmsApi {
 
     suspend fun fetchFacebookRanges(): Result<List<FacebookRangeItem>> = coroutineScope {
         val rangesDeferred = async {
-            executeCall("GET", "/ranges?service=Facebook&per_page=150&minutes=240")
+            executeCall("GET", "/ranges?service=Facebook&per_page=150&minutes=1440")
         }
         val hotDeferred = async {
             executeCall("GET", "/hot")
