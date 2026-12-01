@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "E lite"
+rootProject.name = "Nusha Tools"
 
 include(":app")

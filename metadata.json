@@ -1,5 +1,5 @@
 {
-  "name": "E lite",
+  "name": "Nusha Tools",
   "description": "E lite multi-account Facebook workspace with 1-3 panes, Auto Mode sync, 2x speed, UID & Cookies copy, Dark/Desktop toggles, and Facebook app force selector.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

@@ -59,7 +59,8 @@ import java.util.Locale
 fun LiveConsoleSheet(
     state: ConsoleUiState,
     smsLyticState: ConsoleUiState,
-    activePanel: Int, // 0 = ArzenSms, 1 = SMS Lytic
+    cloud2009State: ConsoleUiState,
+    activePanel: Int, // 0 = Arzen, 1 = SMS Lytic, 2 = Cloud 2009
     onSelectPanel: (Int) -> Unit,
     onStartArzenPolling: () -> Unit,
     onStopArzenPolling: () -> Unit,
@@ -67,24 +68,42 @@ fun LiveConsoleSheet(
     onStartSmsLyticPolling: () -> Unit,
     onStopSmsLyticPolling: () -> Unit,
     onRefreshSmsLyticNow: () -> Unit,
+    onStartCloud2009Polling: () -> Unit,
+    onStopCloud2009Polling: () -> Unit,
+    onRefreshCloud2009Now: () -> Unit,
     onUseRangeFromHit: (LiveConsoleHit) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     DisposableEffect(activePanel) {
-        if (activePanel == 1) {
-            onStartSmsLyticPolling()
-            onStopArzenPolling()
-            onDispose { onStopSmsLyticPolling() }
-        } else {
-            onStartArzenPolling()
-            onStopSmsLyticPolling()
-            onDispose { onStopArzenPolling() }
+        when (activePanel) {
+            1 -> {
+                onStartSmsLyticPolling()
+                onStopArzenPolling()
+                onStopCloud2009Polling()
+                onDispose { onStopSmsLyticPolling() }
+            }
+            2 -> {
+                onStartCloud2009Polling()
+                onStopArzenPolling()
+                onStopSmsLyticPolling()
+                onDispose { onStopCloud2009Polling() }
+            }
+            else -> {
+                onStartArzenPolling()
+                onStopSmsLyticPolling()
+                onStopCloud2009Polling()
+                onDispose { onStopArzenPolling() }
+            }
         }
     }
 
-    val currentState = if (activePanel == 1) smsLyticState else state
+    val currentState = when (activePanel) {
+        1 -> smsLyticState
+        2 -> cloud2009State
+        else -> state
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -151,7 +170,11 @@ fun LiveConsoleSheet(
 
                 IconButton(
                     onClick = {
-                        if (activePanel == 1) onRefreshSmsLyticNow() else onRefreshArzenNow()
+                        when (activePanel) {
+                            1 -> onRefreshSmsLyticNow()
+                            2 -> onRefreshCloud2009Now()
+                            else -> onRefreshArzenNow()
+                        }
                     },
                     modifier = Modifier
                         .size(48.dp)
@@ -167,12 +190,12 @@ fun LiveConsoleSheet(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Source Selector Tabs
+            // Source Selector Tabs (Source 1, Source 2, Source 3)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                listOf(0 to "Source 1", 1 to "Source 2").forEach { (idx, label) ->
+                listOf(0 to "Source 1", 1 to "Source 2", 2 to "Source 3").forEach { (idx, label) ->
                     val selected = activePanel == idx
                     Surface(
                         onClick = { onSelectPanel(idx) },
@@ -190,7 +213,7 @@ fun LiveConsoleSheet(
                             Text(
                                 text = label,
                                 color = if (selected) Color.White else Color(0xFF94A3B8),
-                                fontSize = 12.sp,
+                                fontSize = 11.5.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                             )
                         }
@@ -284,7 +307,7 @@ fun LiveConsoleSheet(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 350.dp),
+                        .heightIn(max = 330.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(currentState.hits, key = { "${it.id}_${it.ts}_${it.range}" }) { hit ->

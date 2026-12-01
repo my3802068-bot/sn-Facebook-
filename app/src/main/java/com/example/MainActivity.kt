@@ -30,16 +30,22 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -47,6 +53,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.ArzenNumberData
 import com.example.data.ArzenSmsApi
+import com.example.data.Cloud2009Api
 import com.example.data.DEV_TELEGRAM_HANDLE
 import com.example.data.LocalEliteStore
 import com.example.data.SmsLyticApi
@@ -93,6 +100,12 @@ class MainActivity : ComponentActivity() {
 fun EliteRootApp() {
     val context = LocalContext.current
     var showIntroSplash by remember { mutableStateOf(true) }
+    var showWelcomeMsg by remember { mutableStateOf(true) }
+
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(1000L)
+        showWelcomeMsg = false
+    }
 
     val eliteViewModel: EliteViewModel = viewModel(
         factory = viewModelFactory {
@@ -103,7 +116,8 @@ fun EliteRootApp() {
                 EliteViewModel(
                     localStore = LocalEliteStore(app),
                     arzenApi = ArzenSmsApi(),
-                    smsLyticApi = SmsLyticApi()
+                    smsLyticApi = SmsLyticApi(),
+                    cloud2009Api = Cloud2009Api()
                 )
             }
         }
@@ -116,8 +130,30 @@ fun EliteRootApp() {
     ) {
         EliteWorkspace(eliteViewModel = eliteViewModel)
 
+        // Dynamic 1-second Welcome message banner
+        androidx.compose.animation.AnimatedVisibility(
+            visible = showWelcomeMsg,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 16.dp)
+        ) {
+            androidx.compose.material3.Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xFF10B981),
+                shadowElevation = 8.dp
+            ) {
+                Text(
+                    text = "Welcome to Nusha Tools",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+            }
+        }
+
         // 5-Second Welcome Overlay: @shakib_Ahmed_007 & clickable "Developed by Shakib"
-        AnimatedVisibility(
+        androidx.compose.animation.AnimatedVisibility(
             visible = showIntroSplash,
             enter = fadeIn(),
             exit = fadeOut()
@@ -153,8 +189,10 @@ fun EliteWorkspace(
 
     val rangesState by eliteViewModel.rangesState.collectAsStateWithLifecycle()
     val smsLyticRangesState by eliteViewModel.smsLyticRangesState.collectAsStateWithLifecycle()
+    val cloud2009RangesState by eliteViewModel.cloud2009RangesState.collectAsStateWithLifecycle()
     val consoleState by eliteViewModel.consoleState.collectAsStateWithLifecycle()
     val smsLyticConsoleState by eliteViewModel.smsLyticConsoleState.collectAsStateWithLifecycle()
+    val cloud2009ConsoleState by eliteViewModel.cloud2009ConsoleState.collectAsStateWithLifecycle()
     val selectedPanel by eliteViewModel.selectedPanel.collectAsStateWithLifecycle()
     val autoCreateSession by eliteViewModel.autoCreateState.collectAsStateWithLifecycle()
     val customPassword by eliteViewModel.customPassword.collectAsStateWithLifecycle()
@@ -584,12 +622,14 @@ fun EliteWorkspace(
             FacebookRangesSheet(
                 state = rangesState,
                 smsLyticState = smsLyticRangesState,
+                cloud2009State = cloud2009RangesState,
                 activePanel = selectedPanel,
                 onSelectPanel = { panelIdx ->
                     eliteViewModel.selectPanel(panelIdx)
                 },
                 onRefreshArzen = { eliteViewModel.loadFacebookRanges() },
                 onRefreshSmsLytic = { eliteViewModel.loadSmsLyticRanges() },
+                onRefreshCloud2009 = { eliteViewModel.loadCloud2009Ranges() },
                 onSelectArzenRange = { rangeItem ->
                     showRangesSheet = false
                     eliteViewModel.startAutoCreateWithRange(
@@ -606,6 +646,14 @@ fun EliteWorkspace(
                         onOtpReceived = onOtpReceivedCallback
                     )
                 },
+                onSelectCloud2009Range = { rangeItem ->
+                    showRangesSheet = false
+                    eliteViewModel.startCloud2009AutoCreateWithRange(
+                        rangeItem = rangeItem,
+                        onSessionReady = onSessionReadyCallback,
+                        onOtpReceived = onOtpReceivedCallback
+                    )
+                },
                 onDismiss = { showRangesSheet = false }
             )
         }
@@ -615,6 +663,7 @@ fun EliteWorkspace(
             LiveConsoleSheet(
                 state = consoleState,
                 smsLyticState = smsLyticConsoleState,
+                cloud2009State = cloud2009ConsoleState,
                 activePanel = selectedPanel,
                 onSelectPanel = { panelIdx ->
                     eliteViewModel.selectPanel(panelIdx)
@@ -625,10 +674,29 @@ fun EliteWorkspace(
                 onStartSmsLyticPolling = { eliteViewModel.startSmsLyticConsolePolling() },
                 onStopSmsLyticPolling = { eliteViewModel.stopSmsLyticConsolePolling() },
                 onRefreshSmsLyticNow = { eliteViewModel.refreshSmsLyticConsoleOnce() },
+                onStartCloud2009Polling = { eliteViewModel.startCloud2009ConsolePolling() },
+                onStopCloud2009Polling = { eliteViewModel.stopCloud2009ConsolePolling() },
+                onRefreshCloud2009Now = { eliteViewModel.refreshCloud2009ConsoleOnce() },
                 onUseRangeFromHit = { hit ->
                     showConsoleSheet = false
                     if (hit.server == "SMS Lytic") {
                         eliteViewModel.startSmsLyticAutoCreateWithRange(
+                            rangeItem = com.example.data.FacebookRangeItem(
+                                range = hit.range,
+                                prefix = hit.range.replace("X", "", ignoreCase = true),
+                                country = hit.country,
+                                dial = "",
+                                count = 1,
+                                lastAt = hit.ts,
+                                bulk = false,
+                                isHot = true,
+                                flagEmoji = hit.flagEmoji
+                            ),
+                            onSessionReady = onSessionReadyCallback,
+                            onOtpReceived = onOtpReceivedCallback
+                        )
+                    } else if (hit.server == "Cloud 2009") {
+                        eliteViewModel.startCloud2009AutoCreateWithRange(
                             rangeItem = com.example.data.FacebookRangeItem(
                                 range = hit.range,
                                 prefix = hit.range.replace("X", "", ignoreCase = true),

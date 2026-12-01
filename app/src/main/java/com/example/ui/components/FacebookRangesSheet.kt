@@ -60,29 +60,32 @@ import com.example.ui.theme.FbBlue
 fun FacebookRangesSheet(
     state: RangesUiState,
     smsLyticState: RangesUiState,
-    activePanel: Int, // 0 = ArzenSms, 1 = SMS Lytic
+    cloud2009State: RangesUiState,
+    activePanel: Int, // 0 = Arzen, 1 = SMS Lytic, 2 = Cloud 2009
     onSelectPanel: (Int) -> Unit,
     onRefreshArzen: () -> Unit,
     onRefreshSmsLytic: () -> Unit,
+    onRefreshCloud2009: () -> Unit,
     onSelectArzenRange: (FacebookRangeItem) -> Unit,
     onSelectSmsLyticRange: (FacebookRangeItem) -> Unit,
+    onSelectCloud2009Range: (FacebookRangeItem) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var searchQuery by remember { mutableStateOf("") }
     var hotOnly by remember { mutableStateOf(false) }
 
-    val currentState = if (activePanel == 1) smsLyticState else state
+    val currentState = when (activePanel) {
+        1 -> smsLyticState
+        2 -> cloud2009State
+        else -> state
+    }
 
     LaunchedEffect(activePanel) {
-        if (activePanel == 1) {
-            if (smsLyticState.ranges.isEmpty() && !smsLyticState.isLoading) {
-                onRefreshSmsLytic()
-            }
-        } else {
-            if (state.ranges.isEmpty() && !state.isLoading) {
-                onRefreshArzen()
-            }
+        when (activePanel) {
+            1 -> if (smsLyticState.ranges.isEmpty() && !smsLyticState.isLoading) onRefreshSmsLytic()
+            2 -> if (cloud2009State.ranges.isEmpty() && !cloud2009State.isLoading) onRefreshCloud2009()
+            else -> if (state.ranges.isEmpty() && !state.isLoading) onRefreshArzen()
         }
     }
 
@@ -143,7 +146,11 @@ fun FacebookRangesSheet(
 
                 IconButton(
                     onClick = {
-                        if (activePanel == 1) onRefreshSmsLytic() else onRefreshArzen()
+                        when (activePanel) {
+                            1 -> onRefreshSmsLytic()
+                            2 -> onRefreshCloud2009()
+                            else -> onRefreshArzen()
+                        }
                     },
                     modifier = Modifier
                         .size(48.dp)
@@ -159,12 +166,12 @@ fun FacebookRangesSheet(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Source Selector Tabs
+            // Source Selector Tabs (Source 1, Source 2, Source 3)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                listOf(0 to "Source 1", 1 to "Source 2").forEach { (idx, label) ->
+                listOf(0 to "Source 1", 1 to "Source 2", 2 to "Source 3").forEach { (idx, label) ->
                     val selected = activePanel == idx
                     Surface(
                         onClick = { onSelectPanel(idx) },
@@ -182,7 +189,7 @@ fun FacebookRangesSheet(
                             Text(
                                 text = label,
                                 color = if (selected) Color.White else Color(0xFF94A3B8),
-                                fontSize = 12.sp,
+                                fontSize = 11.5.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                             )
                         }
@@ -298,7 +305,13 @@ fun FacebookRangesSheet(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Button(
-                            onClick = { if (activePanel == 1) onRefreshSmsLytic() else onRefreshArzen() },
+                            onClick = {
+                                when (activePanel) {
+                                    1 -> onRefreshSmsLytic()
+                                    2 -> onRefreshCloud2009()
+                                    else -> onRefreshArzen()
+                                }
+                            },
                             colors = ButtonDefaults.buttonColors(containerColor = FbBlue)
                         ) {
                             Text("Retry", color = Color.White)
@@ -333,14 +346,18 @@ fun FacebookRangesSheet(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 370.dp),
+                            .heightIn(max = 350.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(filtered, key = { it.range }) { item ->
                             val isSelected = currentState.selectedRange?.range == item.range
                             Surface(
                                 onClick = {
-                                    if (activePanel == 1) onSelectSmsLyticRange(item) else onSelectArzenRange(item)
+                                    when (activePanel) {
+                                        1 -> onSelectSmsLyticRange(item)
+                                        2 -> onSelectCloud2009Range(item)
+                                        else -> onSelectArzenRange(item)
+                                    }
                                 },
                                 shape = RoundedCornerShape(15.dp),
                                 color = when {
@@ -433,7 +450,11 @@ fun FacebookRangesSheet(
 
                                     Button(
                                         onClick = {
-                                            if (activePanel == 1) onSelectSmsLyticRange(item) else onSelectArzenRange(item)
+                                            when (activePanel) {
+                                                1 -> onSelectSmsLyticRange(item)
+                                                2 -> onSelectCloud2009Range(item)
+                                                else -> onSelectArzenRange(item)
+                                            }
                                         },
                                         colors = ButtonDefaults.buttonColors(containerColor = FbBlue),
                                         shape = RoundedCornerShape(10.dp),
