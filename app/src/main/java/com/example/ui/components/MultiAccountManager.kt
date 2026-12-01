@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.webkit.ProfileStore
+import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONObject
@@ -31,8 +32,10 @@ import kotlin.math.hypot
 
 const val FACEBOOK_LOGIN_URL = "https://m.facebook.com/"
 const val FACEBOOK_DESKTOP_URL = "https://www.facebook.com/"
+const val MODERN_MOBILE_USER_AGENT =
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.7049.111 Mobile Safari/537.36"
 const val DESKTOP_USER_AGENT =
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.7049.115 Safari/537.36"
 
 class SyncWebView(context: Context) : WebView(context) {
     var onDragTouchEvent: ((MotionEvent) -> Unit)? = null
@@ -374,6 +377,25 @@ class MultiAccountManager(
         )
     }
 
+    private fun buildModernMobileUa(rawDefaultUa: String?): String {
+        val raw = rawDefaultUa.orEmpty()
+        if (raw.isBlank()) return MODERN_MOBILE_USER_AGENT
+        // Strip Android WebView markers ("; wv" and "Version/4.0") so Facebook serves the latest modern Mobile Chrome web version instead of legacy WebView fallback
+        val cleaned = raw
+            .replace("; wv)", ")")
+            .replace("; wv;", ";")
+            .replace(Regex("""\bVersion/\d+(?:\.\d+)*\s*"""), "")
+            .replace(Regex("""\s{2,}"""), " ")
+            .trim()
+        val chromeMatch = Regex("""Chrome/(\d+)""").find(cleaned)
+        val chromeMajor = chromeMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+        return if (cleaned.contains("Chrome/") && chromeMajor >= 130) {
+            cleaned
+        } else {
+            MODERN_MOBILE_USER_AGENT
+        }
+    }
+
     private fun applyViewSettings(
         webView: SyncWebView,
         paneIndex: Int,
@@ -381,20 +403,18 @@ class MultiAccountManager(
         desktopMode: Boolean
     ) {
         val baseMobileUa = defaultUserAgents[paneIndex] ?: webView.settings.userAgentString
-        val forcedPkg = forcedAppPackage
-        val effectiveMobileUa = when {
-            forcedPkg == null -> baseMobileUa
-            forcedPkg.contains("lite", ignoreCase = true) ->
-                "$baseMobileUa [FBAN/FBLite;FBPN/$forcedPkg]"
-            else ->
-                "$baseMobileUa [FBAN/FB4A;FBPN/$forcedPkg]"
-        }
+        val effectiveMobileUa = buildModernMobileUa(baseMobileUa)
+
         webView.settings.apply {
             javaScriptEnabled = true
+            javaScriptCanOpenWindowsAutomatically = true
             domStorageEnabled = true
             databaseEnabled = true
             allowFileAccess = true
             allowContentAccess = true
+            mediaPlaybackRequiresUserGesture = false
+            useWideViewPort = true
+            loadWithOverviewMode = true
             builtInZoomControls = desktopMode
             displayZoomControls = false
             setSupportZoom(desktopMode)
@@ -403,15 +423,19 @@ class MultiAccountManager(
 
             if (desktopMode) {
                 userAgentString = DESKTOP_USER_AGENT
-                useWideViewPort = true
-                loadWithOverviewMode = true
                 textZoom = 100
             } else {
                 userAgentString = effectiveMobileUa
-                useWideViewPort = isCompactWidth
-                loadWithOverviewMode = isCompactWidth
                 textZoom = if (isCompactWidth) 88 else 100
             }
+        }
+
+        try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+                @Suppress("DEPRECATION")
+                WebSettingsCompat.setRequestedWithHeaderOriginAllowList(webView.settings, emptySet())
+            }
+        } catch (_: Throwable) {
         }
 
         when {
@@ -1539,6 +1563,30 @@ class MultiAccountManager(
                             }
                         }
 
+                        // 6b. If Facebook defaults to WhatsApp/Email verification instead of SMS, switch to SMS
+                        if (active && !otp && (bodyText.indexOf('whatsapp') !== -1 || bodyText.indexOf('send code via sms') !== -1 || bodyText.indexOf('confirm by sms') !== -1 || bodyText.indexOf('text message (sms)') !== -1)) {
+                            if (canRunStep('step_sms_channel')) {
+                                var smsTargets = document.querySelectorAll('label, [role="radio"], [role="button"], button, a');
+                                var clickedSms = false;
+                                for (var s = 0; s < smsTargets.length; s++) {
+                                    var sEl = smsTargets[s];
+                                    if (!isVisibleEl(sEl)) continue;
+                                    var sTxt = (sEl.innerText || sEl.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim().toLowerCase();
+                                    if (sTxt === 'send code via sms' || sTxt === 'confirm by sms' || sTxt === 'text message (sms)' || sTxt === 'send sms' || (sTxt.indexOf('sms') !== -1 && sTxt.length < 40)) {
+                                        clickElementSafely(sEl);
+                                        clickedSms = true;
+                                        break;
+                                    }
+                                }
+                                if (clickedSms) {
+                                    setTimeout(function() {
+                                        clickButtonByLabels(['continue', 'next', 'send code'], true);
+                                    }, window.__elite2x ? 180 : 350);
+                                    return;
+                                }
+                            }
+                        }
+
                         // 7. Landing / "Get started" or Final Terms "I agree"
                         if (active && !firstInput && !lastInput && !fullNameInput && !passInput && !phoneInput && !otpInput) {
                             if (bodyText.indexOf('get started') !== -1 && canRunStep('step_get_started')) {
@@ -1548,6 +1596,11 @@ class MultiAccountManager(
                             if ((bodyText.indexOf('agree to facebook') !== -1 || bodyText.indexOf('terms and privacy') !== -1 || bodyText.indexOf('finish signing up') !== -1) && canRunStep('step_agree')) {
                                 clickButtonByLabels(['i agree', 'agree', 'sign up'], true);
                                 return;
+                            }
+                            if ((bodyText.indexOf('send code') !== -1 || bodyText.indexOf('confirm your mobile') !== -1) && canRunStep('step_send_code')) {
+                                if (clickButtonByLabels(['send code', 'get code', 'continue', 'next'], true)) {
+                                    return;
+                                }
                             }
                             if (bodyText.indexOf('save your login info') !== -1 && canRunStep('step_save_info')) {
                                 clickButtonByLabels(['save', 'ok', 'not now'], true);

@@ -407,6 +407,18 @@ class ArzenSmsApi {
             fullNumber.removePrefix("+")
         }
         val national = obj.optString("national_number", "").ifBlank { noPlus }
+        val messagesArr = obj.optJSONArray("messages")
+        val latestMsgObj = if (messagesArr != null && messagesArr.length() > 0) {
+            messagesArr.optJSONObject(messagesArr.length() - 1)
+        } else {
+            null
+        }
+        val parsedOtp = obj.optString("otp", "").trim().ifBlank {
+            latestMsgObj?.optString("otp", "")?.trim().orEmpty()
+        }
+        val parsedMessage = obj.optString("message", "").trim().ifBlank {
+            latestMsgObj?.optString("message", "")?.trim().orEmpty()
+        }
         return ArzenNumberData(
             id = obj.optLong("id", 0L),
             number = rawNumber,
@@ -418,8 +430,8 @@ class ArzenSmsApi {
             operator = obj.optString("operator", ""),
             service = obj.optString("service", "Facebook"),
             status = obj.optString("status", "pending").lowercase(),
-            otp = obj.optString("otp", "").trim(),
-            message = obj.optString("message", "").trim(),
+            otp = parsedOtp,
+            message = parsedMessage,
             range = obj.optString("range", ""),
             createdAt = obj.optLong("created_at", 0L),
             expiresAt = obj.optLong("expires_at", 0L)
