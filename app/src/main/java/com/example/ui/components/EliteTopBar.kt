@@ -20,7 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.MoreVert
@@ -62,7 +61,6 @@ fun EliteTopBar(
     onOpenAutoSetup: () -> Unit,
     onOpenRangesSheet: () -> Unit,
     onOpenLiveConsole: () -> Unit,
-    onOpenHistorySheet: () -> Unit,
     onSelectAccountCount: (Int) -> Unit,
     onSetAutoMode: (Boolean) -> Unit,
     onReloadAll: () -> Unit,
@@ -416,17 +414,6 @@ fun EliteTopBar(
                                 onClick = {
                                     menuExpanded = false
                                     onOpenLiveConsole()
-                                }
-                            )
-
-                            MenuActionRow(
-                                icon = Icons.Default.History,
-                                iconTint = Color(0xFF38BDF8),
-                                title = "Number & OTP History",
-                                testTag = "menu_sms_history_button",
-                                onClick = {
-                                    menuExpanded = false
-                                    onOpenHistorySheet()
                                 }
                             )
 

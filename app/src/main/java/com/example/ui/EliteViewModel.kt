@@ -8,7 +8,6 @@ import com.example.data.CountryFlagHelper
 import com.example.data.FacebookRangeItem
 import com.example.data.LiveConsoleHit
 import com.example.data.LocalEliteStore
-import com.example.data.SmsHistoryEntry
 import com.example.data.VirtualIdentity
 import com.example.data.VirtualNameGenerator
 import kotlinx.coroutines.Job
@@ -60,13 +59,9 @@ class EliteViewModel(
 
     val customPassword: StateFlow<String> = localStore.customPassword
     val autoVirtualNameEnabled: StateFlow<Boolean> = localStore.autoVirtualNameEnabled
-    val localHistoryState: StateFlow<List<SmsHistoryEntry>> = localStore.history
 
     private val _virtualIdentity = MutableStateFlow(VirtualNameGenerator.generate())
     val virtualIdentity: StateFlow<VirtualIdentity> = _virtualIdentity.asStateFlow()
-
-    private val _apiHistory = MutableStateFlow<List<ArzenNumberData>>(emptyList())
-    val apiHistory: StateFlow<List<ArzenNumberData>> = _apiHistory.asStateFlow()
 
     private val _rangesState = MutableStateFlow(
         RangesUiState(isApiKeyMissing = !arzenApi.isApiKeyConfigured())
@@ -207,33 +202,6 @@ class EliteViewModel(
         }
     }
 
-    fun refreshApiHistory() {
-        viewModelScope.launch {
-            if (!arzenApi.isApiKeyConfigured()) return@launch
-            arzenApi.fetchNumberHistory(perPage = 50).onSuccess { list ->
-                _apiHistory.value = list
-                list.take(20).forEach { item ->
-                    localStore.saveOrUpdateHistoryEntry(
-                        SmsHistoryEntry(
-                            numberId = item.id,
-                            fullNumber = item.fullNumber,
-                            range = item.range,
-                            country = item.country,
-                            serviceName = "Facebook",
-                            status = item.status,
-                            otp = item.otp,
-                            message = item.message
-                        )
-                    )
-                }
-            }
-        }
-    }
-
-    /**
-     * 1-Tap Auto Create:
-     * Uses the active selected range, or automatically loads and picks the top Hot/high-OTP Facebook range.
-     */
     fun startOneTapAutoCreate(
         onSessionReady: (ArzenNumberData, VirtualIdentity, String) -> Unit,
         onOtpReceived: (otp: String, fullMsg: String, number: ArzenNumberData) -> Unit,
@@ -407,20 +375,6 @@ class EliteViewModel(
         viewModelScope.launch {
             if (previousNumber != null && previousNumber.status == "pending") {
                 arzenApi.cancelNumber(previousNumber.id)
-                localStore.saveOrUpdateHistoryEntry(
-                    SmsHistoryEntry(
-                        numberId = previousNumber.id,
-                        fullNumber = previousNumber.fullNumber,
-                        range = previousNumber.range.ifBlank { rangeItem.range },
-                        country = previousNumber.country.ifBlank { rangeItem.country },
-                        serviceName = "Facebook",
-                        status = "cancelled",
-                        otp = "",
-                        message = reason,
-                        virtualName = identity.fullName,
-                        passwordUsed = password
-                    )
-                )
             }
             allocateAndPollNumber(
                 rangeItem = rangeItem,
@@ -473,21 +427,6 @@ class EliteViewModel(
                 )
             }
 
-            localStore.saveOrUpdateHistoryEntry(
-                SmsHistoryEntry(
-                    numberId = allocated.id,
-                    fullNumber = allocated.fullNumber,
-                    range = allocated.range.ifBlank { rangeItem.range },
-                    country = allocated.country.ifBlank { rangeItem.country },
-                    serviceName = "Facebook",
-                    status = allocated.status,
-                    otp = allocated.otp,
-                    message = allocated.message,
-                    virtualName = identity.fullName,
-                    passwordUsed = password
-                )
-            )
-
             // Inject virtual name + custom password + number into Facebook WebView & start automation
             onSessionReady(allocated, identity, password)
 
@@ -514,20 +453,6 @@ class EliteViewModel(
                                 }
                             )
                         }
-                        localStore.saveOrUpdateHistoryEntry(
-                            SmsHistoryEntry(
-                                numberId = updated.id,
-                                fullNumber = updated.fullNumber,
-                                range = updated.range.ifBlank { rangeItem.range },
-                                country = updated.country.ifBlank { rangeItem.country },
-                                serviceName = "Facebook",
-                                status = "success",
-                                otp = extractedOtp,
-                                message = updated.message,
-                                virtualName = identity.fullName,
-                                passwordUsed = password
-                            )
-                        )
                         if (extractedOtp.isNotBlank()) {
                             onOtpReceived(extractedOtp, updated.message, updated)
                         }
@@ -540,20 +465,6 @@ class EliteViewModel(
                                 statusText = "Number ${updated.status}"
                             )
                         }
-                        localStore.saveOrUpdateHistoryEntry(
-                            SmsHistoryEntry(
-                                numberId = updated.id,
-                                fullNumber = updated.fullNumber,
-                                range = updated.range.ifBlank { rangeItem.range },
-                                country = updated.country.ifBlank { rangeItem.country },
-                                serviceName = "Facebook",
-                                status = updated.status,
-                                otp = updated.otp,
-                                message = updated.message,
-                                virtualName = identity.fullName,
-                                passwordUsed = password
-                            )
-                        )
                         return@launch
                     }
                 } else {
@@ -572,20 +483,6 @@ class EliteViewModel(
         if (activeNum != null && activeNum.status == "pending") {
             viewModelScope.launch {
                 arzenApi.cancelNumber(activeNum.id)
-                localStore.saveOrUpdateHistoryEntry(
-                    SmsHistoryEntry(
-                        numberId = activeNum.id,
-                        fullNumber = activeNum.fullNumber,
-                        range = activeNum.range,
-                        country = activeNum.country,
-                        serviceName = "Facebook",
-                        status = "cancelled",
-                        otp = "",
-                        message = "Cancelled by user",
-                        virtualName = state.virtualIdentity?.fullName.orEmpty(),
-                        passwordUsed = state.passwordUsed
-                    )
-                )
             }
         }
     }

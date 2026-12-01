@@ -5,7 +5,6 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.CountryFlagHelper
 import com.example.data.DEFAULT_CUSTOM_PASSWORD
 import com.example.data.LocalEliteStore
-import com.example.data.SmsHistoryEntry
 import com.example.data.VirtualNameGenerator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -26,32 +25,17 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `local store persists custom password and account history`() {
+    fun `local store persists custom password and virtual name flag`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val store = LocalEliteStore(context)
         assertEquals(DEFAULT_CUSTOM_PASSWORD, store.customPassword.value)
 
         store.saveCustomPassword("MySecretPass#99")
-        assertEquals("MySecretPass#99", LocalEliteStore(context).customPassword.value)
+        store.setAutoVirtualNameEnabled(false)
 
-        store.saveOrUpdateHistoryEntry(
-            SmsHistoryEntry(
-                numberId = 101L,
-                fullNumber = "+8801700001122",
-                range = "88017XXX",
-                country = "Bangladesh",
-                status = "success",
-                otp = "482910",
-                virtualName = "Tariq Rahman",
-                passwordUsed = "MySecretPass#99"
-            )
-        )
-
-        val reloaded = LocalEliteStore(context).history.value
-        assertEquals(1, reloaded.size)
-        assertEquals("Tariq Rahman", reloaded.first().virtualName)
-        assertEquals("MySecretPass#99", reloaded.first().passwordUsed)
-        assertEquals("482910", reloaded.first().otp)
+        val reloaded = LocalEliteStore(context)
+        assertEquals("MySecretPass#99", reloaded.customPassword.value)
+        assertEquals(false, reloaded.autoVirtualNameEnabled.value)
     }
 
     @Test

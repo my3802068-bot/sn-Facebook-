@@ -63,7 +63,6 @@ import com.example.ui.components.ForceFacebookAppSheet
 import com.example.ui.components.InstalledFacebookApp
 import com.example.ui.components.LiveConsoleSheet
 import com.example.ui.components.MultiAccountManager
-import com.example.ui.components.SmsHistorySheet
 import com.example.ui.theme.MyApplicationTheme
 import kotlinx.coroutines.launch
 
@@ -144,7 +143,6 @@ fun EliteWorkspace(
     var showForceSheet by remember { mutableStateOf(false) }
     var showRangesSheet by remember { mutableStateOf(false) }
     var showConsoleSheet by remember { mutableStateOf(false) }
-    var showHistorySheet by remember { mutableStateOf(false) }
     var showAutoSetupSheet by remember { mutableStateOf(false) }
 
     var installedFacebookApps by remember {
@@ -154,8 +152,6 @@ fun EliteWorkspace(
     val rangesState by eliteViewModel.rangesState.collectAsStateWithLifecycle()
     val consoleState by eliteViewModel.consoleState.collectAsStateWithLifecycle()
     val autoCreateSession by eliteViewModel.autoCreateState.collectAsStateWithLifecycle()
-    val localHistory by eliteViewModel.localHistoryState.collectAsStateWithLifecycle()
-    val apiHistory by eliteViewModel.apiHistory.collectAsStateWithLifecycle()
     val customPassword by eliteViewModel.customPassword.collectAsStateWithLifecycle()
     val autoVirtualNameEnabled by eliteViewModel.autoVirtualNameEnabled.collectAsStateWithLifecycle()
     val virtualIdentity by eliteViewModel.virtualIdentity.collectAsStateWithLifecycle()
@@ -266,13 +262,12 @@ fun EliteWorkspace(
         }
     }
 
-    val anyOverlayOpen = showForceSheet || showRangesSheet || showConsoleSheet || showHistorySheet || showAutoSetupSheet
+    val anyOverlayOpen = showForceSheet || showRangesSheet || showConsoleSheet || showAutoSetupSheet
     BackHandler(enabled = anyOverlayOpen || manager.canAnyGoBack()) {
         when {
             showForceSheet -> showForceSheet = false
             showRangesSheet -> showRangesSheet = false
             showConsoleSheet -> showConsoleSheet = false
-            showHistorySheet -> showHistorySheet = false
             showAutoSetupSheet -> showAutoSetupSheet = false
             else -> manager.handleSystemBack()
         }
@@ -325,10 +320,6 @@ fun EliteWorkspace(
                     },
                     onOpenLiveConsole = {
                         showConsoleSheet = true
-                    },
-                    onOpenHistorySheet = {
-                        eliteViewModel.refreshApiHistory()
-                        showHistorySheet = true
                     },
                     onSelectAccountCount = { count ->
                         manager.updateAccountCount(count)
@@ -617,34 +608,6 @@ fun EliteWorkspace(
                     )
                 },
                 onDismiss = { showConsoleSheet = false }
-            )
-        }
-
-        // 3-Dot -> Number, OTP, Virtual Name & Password History
-        if (showHistorySheet) {
-            SmsHistorySheet(
-                localHistory = localHistory,
-                apiHistory = apiHistory,
-                onRefresh = { eliteViewModel.refreshApiHistory() },
-                onCopyNumber = { num ->
-                    manager.copyPlainText("Phone Number", num)
-                    coroutineScope.launch {
-                        snackbarHostState.showSnackbar("Copied: $num")
-                    }
-                },
-                onCopyOtp = { otp ->
-                    manager.copyPlainText("OTP Code", otp)
-                    coroutineScope.launch {
-                        snackbarHostState.showSnackbar("OTP copied: $otp")
-                    }
-                },
-                onCopyPassword = { pwd ->
-                    manager.copyPlainText("Password", pwd)
-                    coroutineScope.launch {
-                        snackbarHostState.showSnackbar("Password copied: $pwd")
-                    }
-                },
-                onDismiss = { showHistorySheet = false }
             )
         }
     }
