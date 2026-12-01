@@ -28,9 +28,12 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -40,10 +43,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -74,6 +81,7 @@ import com.example.ui.components.MultiAccountManager
 import com.example.ui.components.SmsHistorySheet
 import com.example.ui.theme.MyApplicationTheme
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.launch
@@ -103,8 +111,10 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun EliteRootApp() {
     val context = LocalContext.current
-    val auth = remember { Firebase.auth }
-    val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    val isFirebaseInitialized = remember(context) {
+        FirebaseApp.getApps(context).isNotEmpty() ||
+            runCatching { FirebaseApp.initializeApp(context) != null }.getOrDefault(false)
+    }
     var showIntroSplash by remember { mutableStateOf(true) }
 
     Box(
@@ -112,13 +122,50 @@ fun EliteRootApp() {
             .fillMaxSize()
             .background(Color(0xFF070B14))
     ) {
-        val user = currentUser
-        if (user == null) {
-            AuthGateScreen(
-                onAuthSuccess = { },
-                canAttemptAutoSignIn = !showIntroSplash
-            )
+        if (!isFirebaseInitialized) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = Color(0xFF101829)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "E lite • Firebase Setup Needed",
+                            color = Color(0xFF38BDF8),
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = "এই APK-টি google-services.json ছাড়া বিল্ড হয়েছে। GitHub Repository Secrets-এ GOOGLE_SERVICES_JSON যোগ করে আবার বিল্ড করুন অথবা AI Studio থেকে APK ডাউনলোড করুন।",
+                            color = Color(0xFFE2E8F0),
+                            fontSize = 14.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
         } else {
+            val auth = remember { Firebase.auth }
+            val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+            val user = currentUser
+            if (user == null) {
+                AuthGateScreen(
+                    onAuthSuccess = { },
+                    canAttemptAutoSignIn = !showIntroSplash
+                )
+            } else {
             key(user.uid) {
                 val eliteViewModel: EliteViewModel = viewModel(
                     key = user.uid,
@@ -187,6 +234,7 @@ fun EliteRootApp() {
                         }
                     )
                 }
+            }
             }
         }
 
