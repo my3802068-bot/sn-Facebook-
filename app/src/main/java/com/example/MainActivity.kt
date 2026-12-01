@@ -49,6 +49,7 @@ import com.example.data.ArzenNumberData
 import com.example.data.ArzenSmsApi
 import com.example.data.DEV_TELEGRAM_HANDLE
 import com.example.data.LocalEliteStore
+import com.example.data.SmsLyticApi
 import com.example.data.VirtualIdentity
 import com.example.ui.EliteViewModel
 import com.example.ui.components.ActiveNumberOtpBanner
@@ -101,7 +102,8 @@ fun EliteRootApp() {
                 }
                 EliteViewModel(
                     localStore = LocalEliteStore(app),
-                    arzenApi = ArzenSmsApi()
+                    arzenApi = ArzenSmsApi(),
+                    smsLyticApi = SmsLyticApi()
                 )
             }
         }
@@ -150,7 +152,10 @@ fun EliteWorkspace(
     }
 
     val rangesState by eliteViewModel.rangesState.collectAsStateWithLifecycle()
+    val smsLyticRangesState by eliteViewModel.smsLyticRangesState.collectAsStateWithLifecycle()
     val consoleState by eliteViewModel.consoleState.collectAsStateWithLifecycle()
+    val smsLyticConsoleState by eliteViewModel.smsLyticConsoleState.collectAsStateWithLifecycle()
+    val selectedPanel by eliteViewModel.selectedPanel.collectAsStateWithLifecycle()
     val autoCreateSession by eliteViewModel.autoCreateState.collectAsStateWithLifecycle()
     val customPassword by eliteViewModel.customPassword.collectAsStateWithLifecycle()
     val autoVirtualNameEnabled by eliteViewModel.autoVirtualNameEnabled.collectAsStateWithLifecycle()
@@ -578,10 +583,24 @@ fun EliteWorkspace(
         if (showRangesSheet) {
             FacebookRangesSheet(
                 state = rangesState,
-                onRefresh = { eliteViewModel.loadFacebookRanges() },
-                onSelectRange = { rangeItem ->
+                smsLyticState = smsLyticRangesState,
+                activePanel = selectedPanel,
+                onSelectPanel = { panelIdx ->
+                    eliteViewModel.selectPanel(panelIdx)
+                },
+                onRefreshArzen = { eliteViewModel.loadFacebookRanges() },
+                onRefreshSmsLytic = { eliteViewModel.loadSmsLyticRanges() },
+                onSelectArzenRange = { rangeItem ->
                     showRangesSheet = false
                     eliteViewModel.startAutoCreateWithRange(
+                        rangeItem = rangeItem,
+                        onSessionReady = onSessionReadyCallback,
+                        onOtpReceived = onOtpReceivedCallback
+                    )
+                },
+                onSelectSmsLyticRange = { rangeItem ->
+                    showRangesSheet = false
+                    eliteViewModel.startSmsLyticAutoCreateWithRange(
                         rangeItem = rangeItem,
                         onSessionReady = onSessionReadyCallback,
                         onOtpReceived = onOtpReceivedCallback
@@ -595,17 +614,43 @@ fun EliteWorkspace(
         if (showConsoleSheet) {
             LiveConsoleSheet(
                 state = consoleState,
-                onStartPolling = { eliteViewModel.startConsolePolling() },
-                onStopPolling = { eliteViewModel.stopConsolePolling() },
-                onRefreshNow = { eliteViewModel.refreshConsoleOnce() },
+                smsLyticState = smsLyticConsoleState,
+                activePanel = selectedPanel,
+                onSelectPanel = { panelIdx ->
+                    eliteViewModel.selectPanel(panelIdx)
+                },
+                onStartArzenPolling = { eliteViewModel.startConsolePolling() },
+                onStopArzenPolling = { eliteViewModel.stopConsolePolling() },
+                onRefreshArzenNow = { eliteViewModel.refreshConsoleOnce() },
+                onStartSmsLyticPolling = { eliteViewModel.startSmsLyticConsolePolling() },
+                onStopSmsLyticPolling = { eliteViewModel.stopSmsLyticConsolePolling() },
+                onRefreshSmsLyticNow = { eliteViewModel.refreshSmsLyticConsoleOnce() },
                 onUseRangeFromHit = { hit ->
                     showConsoleSheet = false
-                    eliteViewModel.startAutoCreateFromRangeString(
-                        rangeCode = hit.range,
-                        country = hit.country,
-                        onSessionReady = onSessionReadyCallback,
-                        onOtpReceived = onOtpReceivedCallback
-                    )
+                    if (hit.server == "SMS Lytic") {
+                        eliteViewModel.startSmsLyticAutoCreateWithRange(
+                            rangeItem = com.example.data.FacebookRangeItem(
+                                range = hit.range,
+                                prefix = hit.range.replace("X", "", ignoreCase = true),
+                                country = hit.country,
+                                dial = "",
+                                count = 1,
+                                lastAt = hit.ts,
+                                bulk = false,
+                                isHot = true,
+                                flagEmoji = hit.flagEmoji
+                            ),
+                            onSessionReady = onSessionReadyCallback,
+                            onOtpReceived = onOtpReceivedCallback
+                        )
+                    } else {
+                        eliteViewModel.startAutoCreateFromRangeString(
+                            rangeCode = hit.range,
+                            country = hit.country,
+                            onSessionReady = onSessionReadyCallback,
+                            onOtpReceived = onOtpReceivedCallback
+                        )
+                    }
                 },
                 onDismiss = { showConsoleSheet = false }
             )

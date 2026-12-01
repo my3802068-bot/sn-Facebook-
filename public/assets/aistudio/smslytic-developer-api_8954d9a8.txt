@@ -1,0 +1,116 @@
+=========================================
+SMS LYTIC DEVELOPER API - V1.0
+=========================================
+Base URL: https://smslytic.xyz
+Authentication Header: mapikey: YOUR_API_KEY_HERE
+
+Note: Generate your key from the website (API tab). Keep it secure and route all requests through your backend server.
+
+-----------------------------------------
+1. PROVISION VIRTUAL NUMBER
+-----------------------------------------
+Method: POST
+Endpoint: https://smslytic.xyz/v1/getnum
+Instantly provisions a virtual number from a range. A number stays reserved for you for 20 minutes. If an OTP arrives in that time, the number is yours permanently and is never given to anyone else; if none arrives, it can be reused after 20 minutes.
+
+Payload:
+{
+"range": "4473845XXX",
+"is_national": false,
+"remove_plus": false
+}
+
+Response (Success):
+{
+"data": {
+"copy": "+447384561029",
+"country": "United Kingdom",
+"full_number": "447384561029",
+"iso": "gb",
+"number": "+447384561029",
+"operator": "Telegram",
+"status": "pending"
+},
+"message": "Virtual number provisioned successfully",
+"meta": { "code": 200, "status": "success" }
+}
+
+Example:
+curl -X POST https://smslytic.xyz/v1/getnum \
+  -H "mapikey: YOUR_API_KEY_HERE" \
+  -H "Content-Type: application/json" \
+  -d '{"range":"4473845XXX","is_national":false,"remove_plus":false}'
+
+-----------------------------------------
+2. FETCH SMS / OTP
+-----------------------------------------
+Method: GET
+Endpoint: https://smslytic.xyz/v1/numsuccess/info
+Returns the incoming SMS (OTP) of every number you currently own from the last 3 hours: numbers taken through the API, numbers taken on the website (Get Number) and Live Chat batches. Every OTP of a number is returned, newest last, each with its time in created_at. Optional: ?number=447384561029 (comma-separated for many).
+Important: Limits: 60 requests/minute and up to 200 OTPs per request (latest 200). Exceeding it returns 429.
+Important: Suggested polling rate: 3–5 seconds. Do not cancel numbers prematurely. Every OTP that arrives within 20 minutes of provisioning is returned (and credited to your balance once each). Multiple codes for one number arrive as separate objects; nid ends with an index (_0, _1).
+
+Response (Success):
+{
+"data": {
+"otps": [
+{
+"nid": "SL_9A8B7C6D5E_0",
+"number": "447384561029",
+"otp": "849302 is your Instagram code. Don't share it.",
+"country": "United Kingdom",
+"operator": "Telegram",
+"created_at": "2026-11-18 14:45:12"
+}
+]
+},
+"message": "Live SMS records fetched successfully",
+"meta": { "code": 200, "status": "success" }
+}
+
+Example:
+curl https://smslytic.xyz/v1/numsuccess/info \
+  -H "mapikey: YOUR_API_KEY_HERE"
+
+-----------------------------------------
+3. LIVE ENGINE ROUTES
+-----------------------------------------
+Method: GET
+Endpoint: https://smslytic.xyz/v1/active-ranges
+Live list of available ranges. Use it to populate your app/bot buttons.
+Important: Short-cached. Optimal polling: every 2–5 minutes.
+
+Response (Success):
+{
+"success": true,
+"cached": true,
+"data": {
+"active_ranges": [
+{ "range": "447384XXX", "service": "Telegram", "tag": "Premium", "hits": 312 }
+]
+}
+}
+
+Example:
+curl https://smslytic.xyz/v1/active-ranges \
+  -H "mapikey: YOUR_API_KEY_HERE"
+
+-----------------------------------------
+4. LIVE CHAT BATCHES
+-----------------------------------------
+Method: GET
+Endpoint: https://smslytic.xyz/v1/live/numbers
+Numbers admin assigned to you through Live Chat (Support tab): range, OTP rate, expiry time and the full number list. OTPs of these numbers are returned by /v1/numsuccess/info too (operator Live Chat) and are paid once at the batch's own rate until admin removes the batch.
+
+-----------------------------------------
+ERRORS
+-----------------------------------------
+- 401 – missing/invalid mapikey or API disabled by admin
+- 404 – range not available / no free numbers right now
+- 429 – more than 60 requests/minute on /v1/numsuccess/info
+- 500 – server error, retry
+{ "message": "Range not available", "meta": { "code": 404, "status": "error" } }
+
+=========================================
+Generated from SmS Lytic Core API
+=========================================

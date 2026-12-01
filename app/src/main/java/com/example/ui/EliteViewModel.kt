@@ -8,6 +8,7 @@ import com.example.data.CountryFlagHelper
 import com.example.data.FacebookRangeItem
 import com.example.data.LiveConsoleHit
 import com.example.data.LocalEliteStore
+import com.example.data.SmsLyticApi
 import com.example.data.VirtualIdentity
 import com.example.data.VirtualNameGenerator
 import kotlinx.coroutines.Job
@@ -54,11 +55,19 @@ data class AutoCreateSessionState(
 
 class EliteViewModel(
     private val localStore: LocalEliteStore,
-    private val arzenApi: ArzenSmsApi
+    private val arzenApi: ArzenSmsApi,
+    private val smsLyticApi: SmsLyticApi
 ) : ViewModel() {
 
     val customPassword: StateFlow<String> = localStore.customPassword
     val autoVirtualNameEnabled: StateFlow<Boolean> = localStore.autoVirtualNameEnabled
+
+    private val _selectedPanel = MutableStateFlow(0) // 0 = ArzenSms, 1 = SMS Lytic
+    val selectedPanel: StateFlow<Int> = _selectedPanel.asStateFlow()
+
+    fun selectPanel(panel: Int) {
+        _selectedPanel.value = panel
+    }
 
     private val _virtualIdentity = MutableStateFlow(VirtualNameGenerator.generate())
     val virtualIdentity: StateFlow<VirtualIdentity> = _virtualIdentity.asStateFlow()
@@ -68,14 +77,21 @@ class EliteViewModel(
     )
     val rangesState: StateFlow<RangesUiState> = _rangesState.asStateFlow()
 
+    private val _smsLyticRangesState = MutableStateFlow(RangesUiState())
+    val smsLyticRangesState: StateFlow<RangesUiState> = _smsLyticRangesState.asStateFlow()
+
     private val _consoleState = MutableStateFlow(ConsoleUiState())
     val consoleState: StateFlow<ConsoleUiState> = _consoleState.asStateFlow()
+
+    private val _smsLyticConsoleState = MutableStateFlow(ConsoleUiState())
+    val smsLyticConsoleState: StateFlow<ConsoleUiState> = _smsLyticConsoleState.asStateFlow()
 
     private val _autoCreateState = MutableStateFlow(AutoCreateSessionState())
     val autoCreateState: StateFlow<AutoCreateSessionState> = _autoCreateState.asStateFlow()
 
     private var otpPollingJob: Job? = null
     private var consolePollingJob: Job? = null
+    private var smsLyticConsolePollingJob: Job? = null
     private var lastAutoSwapMs: Long = 0L
 
     fun updateCustomPassword(password: String) {
@@ -133,6 +149,36 @@ class EliteViewModel(
             }.onFailure { err ->
                 _rangesState.update {
                     it.copy(isLoading = false, error = err.message ?: "Failed to load ranges")
+                }
+            }
+        }
+    }
+
+    fun loadSmsLyticRanges() {
+        viewModelScope.launch {
+            _smsLyticRangesState.update { it.copy(isLoading = true, error = null) }
+            val result = smsLyticApi.fetchActiveRanges()
+            result.onSuccess { smsList ->
+                // Map SmsLyticRangeItem to FacebookRangeItem format for unified UI or display
+                val mapped = smsList.map { sl ->
+                    FacebookRangeItem(
+                        range = sl.range,
+                        prefix = sl.range.replace("X", "", ignoreCase = true),
+                        country = sl.country,
+                        dial = "",
+                        count = sl.hits,
+                        lastAt = System.currentTimeMillis() / 1000L,
+                        bulk = false,
+                        isHot = sl.hits >= 50 || sl.tag.equals("Premium", true),
+                        flagEmoji = sl.flagEmoji
+                    )
+                }
+                _smsLyticRangesState.update {
+                    it.copy(isLoading = false, ranges = mapped, error = null)
+                }
+            }.onFailure { err ->
+                _smsLyticRangesState.update {
+                    it.copy(isLoading = false, error = err.message ?: "Failed to load SMS Lytic ranges")
                 }
             }
         }
@@ -197,6 +243,88 @@ class EliteViewModel(
             }.onFailure { err ->
                 _consoleState.update {
                     it.copy(isLoading = false, error = err.message ?: "Console refresh failed")
+                }
+            }
+        }
+    }
+
+    fun startSmsLyticConsolePolling() {
+        if (smsLyticConsolePollingJob?.isActive == true) return
+        smsLyticConsolePollingJob = viewModelScope.launch {
+            _smsLyticConsoleState.update { it.copy(isLivePolling = true, error = null) }
+            while (isActive) {
+                _smsLyticConsoleState.update { it.copy(isLoading = it.hits.isEmpty()) }
+                val res = smsLyticApi.fetchActiveRanges()
+                res.onSuccess { activeRanges ->
+                    val hits = activeRanges.mapIndexed { idx, r ->
+                        LiveConsoleHit(
+                            id = idx.toLong() + 1,
+                            ts = System.currentTimeMillis() / 1000L,
+                            range = r.range,
+                            service = r.service,
+                            message = "Active range tag: ${r.tag} (${r.hits} hits)",
+                            country = r.country,
+                            lang = "en",
+                            server = "SMS Lytic",
+                            bulk = false,
+                            flagEmoji = r.flagEmoji
+                        )
+                    }
+                    val totalHits = activeRanges.sumOf { it.hits }
+                    _smsLyticConsoleState.update {
+                        it.copy(
+                            isLoading = false,
+                            hits = hits,
+                            totalHits = totalHits,
+                            error = null
+                        )
+                    }
+                }.onFailure { err ->
+                    _smsLyticConsoleState.update {
+                        it.copy(isLoading = false, error = err.message ?: "SMS Lytic console failed")
+                    }
+                }
+                delay(5000L)
+            }
+        }
+    }
+
+    fun stopSmsLyticConsolePolling() {
+        smsLyticConsolePollingJob?.cancel()
+        smsLyticConsolePollingJob = null
+        _smsLyticConsoleState.update { it.copy(isLivePolling = false) }
+    }
+
+    fun refreshSmsLyticConsoleOnce() {
+        viewModelScope.launch {
+            _smsLyticConsoleState.update { it.copy(isLoading = true, error = null) }
+            smsLyticApi.fetchActiveRanges().onSuccess { activeRanges ->
+                val hits = activeRanges.mapIndexed { idx, r ->
+                    LiveConsoleHit(
+                        id = idx.toLong() + 1,
+                        ts = System.currentTimeMillis() / 1000L,
+                        range = r.range,
+                        service = r.service,
+                        message = "Active range tag: ${r.tag} (${r.hits} hits)",
+                        country = r.country,
+                        lang = "en",
+                        server = "SMS Lytic",
+                        bulk = false,
+                        flagEmoji = r.flagEmoji
+                    )
+                }
+                val totalHits = activeRanges.sumOf { it.hits }
+                _smsLyticConsoleState.update {
+                    it.copy(
+                        isLoading = false,
+                        hits = hits,
+                        totalHits = totalHits,
+                        error = null
+                    )
+                }
+            }.onFailure { err ->
+                _smsLyticConsoleState.update {
+                    it.copy(isLoading = false, error = err.message ?: "SMS Lytic refresh failed")
                 }
             }
         }
@@ -306,6 +434,118 @@ class EliteViewModel(
             onSessionReady = onSessionReady,
             onOtpReceived = onOtpReceived
         )
+    }
+
+    fun startSmsLyticAutoCreateWithRange(
+        rangeItem: FacebookRangeItem,
+        onSessionReady: (ArzenNumberData, VirtualIdentity, String) -> Unit,
+        onOtpReceived: (otp: String, fullMsg: String, number: ArzenNumberData) -> Unit
+    ) {
+        otpPollingJob?.cancel()
+        val identity = prepareIdentityForSession(rangeItem.country)
+        val password = localStore.customPassword.value
+
+        _smsLyticRangesState.update { it.copy(selectedRange = rangeItem) }
+        _autoCreateState.value = AutoCreateSessionState(
+            isActive = true,
+            selectedRange = rangeItem,
+            virtualIdentity = identity,
+            passwordUsed = password,
+            statusText = "SMS Lytic: Auto creating ${identity.fullName} • ${rangeItem.flagEmoji} ${rangeItem.range}...",
+            isAllocating = true,
+            attemptNumber = 1
+        )
+
+        otpPollingJob = viewModelScope.launch {
+            val res = smsLyticApi.requestNumber(rangeItem.range)
+            res.onFailure { err ->
+                _autoCreateState.update {
+                    it.copy(
+                        isAllocating = false,
+                        statusText = "SMS Lytic number failed",
+                        error = err.message ?: "SMS Lytic number allocation failed"
+                    )
+                }
+                return@launch
+            }
+
+            val slNum = res.getOrNull() ?: return@launch
+            val allocated = ArzenNumberData(
+                id = slNum.id,
+                number = slNum.number,
+                fullNumber = slNum.fullNumber,
+                nationalNumber = slNum.noPlusNumber,
+                noPlusNumber = slNum.noPlusNumber,
+                dial = "",
+                country = slNum.country,
+                operator = slNum.operator,
+                service = "SMS Lytic",
+                status = slNum.status,
+                otp = slNum.otp,
+                message = slNum.message,
+                range = slNum.range,
+                createdAt = System.currentTimeMillis() / 1000L,
+                expiresAt = (System.currentTimeMillis() / 1000L) + 1200L
+            )
+
+            _autoCreateState.update {
+                it.copy(
+                    isAllocating = false,
+                    currentNumber = allocated,
+                    virtualIdentity = identity,
+                    passwordUsed = password,
+                    otpCode = allocated.otp,
+                    fullSmsMessage = allocated.message,
+                    attemptNumber = 1,
+                    statusText = "SMS Lytic: Waiting OTP for ${allocated.fullNumber}...",
+                    isPollingOtp = true,
+                    error = null
+                )
+            }
+
+            onSessionReady(allocated, identity, password)
+
+            val startMs = System.currentTimeMillis()
+            val maxWaitMs = 600_000L
+            while (isActive && (System.currentTimeMillis() - startMs) < maxWaitMs) {
+                val pollRes = smsLyticApi.pollNumberOtp(allocated.noPlusNumber, waitSeconds = 25)
+                val updatedSl = pollRes.getOrNull()
+                if (updatedSl != null && (updatedSl.status == "success" || updatedSl.otp.isNotBlank())) {
+                    val updatedArzen = ArzenNumberData(
+                        id = updatedSl.id,
+                        number = updatedSl.number,
+                        fullNumber = updatedSl.fullNumber,
+                        nationalNumber = updatedSl.noPlusNumber,
+                        noPlusNumber = updatedSl.noPlusNumber,
+                        dial = "",
+                        country = updatedSl.country,
+                        operator = updatedSl.operator,
+                        service = "SMS Lytic",
+                        status = updatedSl.status,
+                        otp = updatedSl.otp,
+                        message = updatedSl.message,
+                        range = updatedSl.range,
+                        createdAt = System.currentTimeMillis() / 1000L,
+                        expiresAt = (System.currentTimeMillis() / 1000L) + 1200L
+                    )
+                    _autoCreateState.update {
+                        it.copy(
+                            currentNumber = updatedArzen,
+                            otpCode = updatedSl.otp,
+                            fullSmsMessage = updatedSl.message,
+                            isPollingOtp = false,
+                            statusText = "SMS Lytic OTP Ready: ${updatedSl.otp}"
+                        )
+                    }
+                    if (updatedSl.otp.isNotBlank()) {
+                        onOtpReceived(updatedSl.otp, updatedSl.message, updatedArzen)
+                    }
+                    return@launch
+                } else {
+                    delay(2000L)
+                }
+            }
+        }
     }
 
     fun startAutoCreateFromRangeString(

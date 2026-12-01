@@ -59,17 +59,30 @@ import com.example.ui.theme.FbBlue
 @Composable
 fun FacebookRangesSheet(
     state: RangesUiState,
-    onRefresh: () -> Unit,
-    onSelectRange: (FacebookRangeItem) -> Unit,
+    smsLyticState: RangesUiState,
+    activePanel: Int, // 0 = ArzenSms, 1 = SMS Lytic
+    onSelectPanel: (Int) -> Unit,
+    onRefreshArzen: () -> Unit,
+    onRefreshSmsLytic: () -> Unit,
+    onSelectArzenRange: (FacebookRangeItem) -> Unit,
+    onSelectSmsLyticRange: (FacebookRangeItem) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var searchQuery by remember { mutableStateOf("") }
     var hotOnly by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        if (state.ranges.isEmpty() && !state.isLoading) {
-            onRefresh()
+    val currentState = if (activePanel == 1) smsLyticState else state
+
+    LaunchedEffect(activePanel) {
+        if (activePanel == 1) {
+            if (smsLyticState.ranges.isEmpty() && !smsLyticState.isLoading) {
+                onRefreshSmsLytic()
+            }
+        } else {
+            if (state.ranges.isEmpty() && !state.isLoading) {
+                onRefreshArzen()
+            }
         }
     }
 
@@ -129,7 +142,9 @@ fun FacebookRangesSheet(
                 }
 
                 IconButton(
-                    onClick = onRefresh,
+                    onClick = {
+                        if (activePanel == 1) onRefreshSmsLytic() else onRefreshArzen()
+                    },
                     modifier = Modifier
                         .size(48.dp)
                         .testTag("ranges_refresh_button")
@@ -139,6 +154,39 @@ fun FacebookRangesSheet(
                         contentDescription = "Refresh Ranges",
                         tint = Color(0xFF38BDF8)
                     )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Source Selector Tabs
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(0 to "Source 1", 1 to "Source 2").forEach { (idx, label) ->
+                    val selected = activePanel == idx
+                    Surface(
+                        onClick = { onSelectPanel(idx) },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (selected) FbBlue else Color(0xFF151E30),
+                        border = BorderStroke(
+                            1.dp,
+                            if (selected) Color(0xFF38BDF8) else Color(0xFF23324D)
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = label,
+                                color = if (selected) Color.White else Color(0xFF94A3B8),
+                                fontSize = 12.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        }
+                    }
                 }
             }
 
@@ -203,7 +251,7 @@ fun FacebookRangesSheet(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            if (state.isApiKeyMissing) {
+            if (activePanel == 0 && currentState.isApiKeyMissing) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = Color(0xFF2A1C0B),
@@ -218,7 +266,7 @@ fun FacebookRangesSheet(
                         modifier = Modifier.padding(14.dp)
                     )
                 }
-            } else if (state.isLoading && state.ranges.isEmpty()) {
+            } else if (currentState.isLoading && currentState.ranges.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -229,13 +277,13 @@ fun FacebookRangesSheet(
                         CircularProgressIndicator(color = Color(0xFF38BDF8))
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "Loading high-traffic Facebook ranges...",
+                            text = "Loading active range traffic...",
                             color = Color(0xFF94A3B8),
                             fontSize = 12.sp
                         )
                     }
                 }
-            } else if (!state.error.isNullOrBlank() && state.ranges.isEmpty()) {
+            } else if (!currentState.error.isNullOrBlank() && currentState.ranges.isEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = Color(0xFF35141C),
@@ -244,13 +292,13 @@ fun FacebookRangesSheet(
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Text(
-                            text = state.error,
+                            text = currentState.error ?: "Error",
                             color = Color(0xFFFCA5A5),
                             fontSize = 12.5.sp
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Button(
-                            onClick = onRefresh,
+                            onClick = { if (activePanel == 1) onRefreshSmsLytic() else onRefreshArzen() },
                             colors = ButtonDefaults.buttonColors(containerColor = FbBlue)
                         ) {
                             Text("Retry", color = Color.White)
@@ -258,7 +306,7 @@ fun FacebookRangesSheet(
                     }
                 }
             } else {
-                val filtered = state.ranges.filter { item ->
+                val filtered = currentState.ranges.filter { item ->
                     val matchHot = !hotOnly || item.isHot
                     val q = searchQuery.trim().lowercase()
                     val matchQuery = q.isEmpty() ||
@@ -275,7 +323,7 @@ fun FacebookRangesSheet(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "No active Facebook ranges matched right now. Tap Refresh to check again.",
+                            text = "No ranges matched right now. Tap Refresh to check again.",
                             color = Color(0xFF94A3B8),
                             fontSize = 12.5.sp,
                             modifier = Modifier.padding(16.dp)
@@ -285,13 +333,15 @@ fun FacebookRangesSheet(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 400.dp),
+                            .heightIn(max = 370.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(filtered, key = { it.range }) { item ->
-                            val isSelected = state.selectedRange?.range == item.range
+                            val isSelected = currentState.selectedRange?.range == item.range
                             Surface(
-                                onClick = { onSelectRange(item) },
+                                onClick = {
+                                    if (activePanel == 1) onSelectSmsLyticRange(item) else onSelectArzenRange(item)
+                                },
                                 shape = RoundedCornerShape(15.dp),
                                 color = when {
                                     isSelected -> Color(0xFF162A45)
@@ -321,7 +371,6 @@ fun FacebookRangesSheet(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier.weight(1f)
                                     ) {
-                                        // Country Flag
                                         Box(
                                             modifier = Modifier
                                                 .size(40.dp)
@@ -351,7 +400,7 @@ fun FacebookRangesSheet(
                                                         color = Color(0xFFF97316).copy(alpha = 0.2f)
                                                     ) {
                                                         Text(
-                                                            text = "🔥 HIGH OTP",
+                                                            text = "🔥 HIGH",
                                                             color = Color(0xFFFB923C),
                                                             fontSize = 9.sp,
                                                             fontWeight = FontWeight.ExtraBold,
@@ -383,7 +432,9 @@ fun FacebookRangesSheet(
                                     Spacer(modifier = Modifier.width(8.dp))
 
                                     Button(
-                                        onClick = { onSelectRange(item) },
+                                        onClick = {
+                                            if (activePanel == 1) onSelectSmsLyticRange(item) else onSelectArzenRange(item)
+                                        },
                                         colors = ButtonDefaults.buttonColors(containerColor = FbBlue),
                                         shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.height(38.dp)

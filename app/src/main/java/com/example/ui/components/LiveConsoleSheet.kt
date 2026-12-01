@@ -58,18 +58,33 @@ import java.util.Locale
 @Composable
 fun LiveConsoleSheet(
     state: ConsoleUiState,
-    onStartPolling: () -> Unit,
-    onStopPolling: () -> Unit,
-    onRefreshNow: () -> Unit,
+    smsLyticState: ConsoleUiState,
+    activePanel: Int, // 0 = ArzenSms, 1 = SMS Lytic
+    onSelectPanel: (Int) -> Unit,
+    onStartArzenPolling: () -> Unit,
+    onStopArzenPolling: () -> Unit,
+    onRefreshArzenNow: () -> Unit,
+    onStartSmsLyticPolling: () -> Unit,
+    onStopSmsLyticPolling: () -> Unit,
+    onRefreshSmsLyticNow: () -> Unit,
     onUseRangeFromHit: (LiveConsoleHit) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    DisposableEffect(Unit) {
-        onStartPolling()
-        onDispose { onStopPolling() }
+    DisposableEffect(activePanel) {
+        if (activePanel == 1) {
+            onStartSmsLyticPolling()
+            onStopArzenPolling()
+            onDispose { onStopSmsLyticPolling() }
+        } else {
+            onStartArzenPolling()
+            onStopSmsLyticPolling()
+            onDispose { onStopArzenPolling() }
+        }
     }
+
+    val currentState = if (activePanel == 1) smsLyticState else state
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -107,9 +122,9 @@ fun LiveConsoleSheet(
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = "Live Console (Facebook)",
+                                text = "Live Console",
                                 color = Color.White,
-                                fontSize = 17.sp,
+                                fontSize = 16.sp,
                                 fontWeight = FontWeight.ExtraBold
                             )
                             Spacer(modifier = Modifier.width(8.dp))
@@ -118,7 +133,7 @@ fun LiveConsoleSheet(
                                 color = Color(0xFF10B981).copy(alpha = 0.2f)
                             ) {
                                 Text(
-                                    text = if (state.isLivePolling) "LIVE" else "PAUSED",
+                                    text = if (currentState.isLivePolling) "LIVE" else "PAUSED",
                                     color = Color(0xFF34D399),
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.ExtraBold,
@@ -127,7 +142,7 @@ fun LiveConsoleSheet(
                             }
                         }
                         Text(
-                            text = "Real-time incoming Facebook SMS console (${state.totalHits} hits/hr)",
+                            text = "Real-time incoming SMS ranges (${currentState.totalHits} hits)",
                             color = Color(0xFF94A3B8),
                             fontSize = 11.5.sp
                         )
@@ -135,7 +150,9 @@ fun LiveConsoleSheet(
                 }
 
                 IconButton(
-                    onClick = onRefreshNow,
+                    onClick = {
+                        if (activePanel == 1) onRefreshSmsLyticNow() else onRefreshArzenNow()
+                    },
                     modifier = Modifier
                         .size(48.dp)
                         .testTag("console_refresh_button")
@@ -148,8 +165,41 @@ fun LiveConsoleSheet(
                 }
             }
 
-            // Live Traffic Sparkline Bar Chart
-            if (state.perMin.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Source Selector Tabs
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(0 to "Source 1", 1 to "Source 2").forEach { (idx, label) ->
+                    val selected = activePanel == idx
+                    Surface(
+                        onClick = { onSelectPanel(idx) },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (selected) FbBlue else Color(0xFF151E30),
+                        border = BorderStroke(
+                            1.dp,
+                            if (selected) Color(0xFF38BDF8) else Color(0xFF23324D)
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = label,
+                                color = if (selected) Color.White else Color(0xFF94A3B8),
+                                fontSize = 12.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Live Traffic Sparkline Bar Chart (if perMin available)
+            if (currentState.perMin.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -159,13 +209,13 @@ fun LiveConsoleSheet(
                 ) {
                     Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                         Text(
-                            text = "SMS PER MINUTE (LAST 30 MIN)",
+                            text = "SMS TRAFFIC (LAST 30 MIN)",
                             color = Color(0xFF64748B),
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Spacer(modifier = Modifier.height(6.dp))
-                        val bars = state.perMin.takeLast(30)
+                        val bars = currentState.perMin.takeLast(30)
                         val maxVal = (bars.maxOrNull() ?: 1).coerceAtLeast(1)
                         Canvas(
                             modifier = Modifier
@@ -194,7 +244,7 @@ fun LiveConsoleSheet(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            if (state.isLoading && state.hits.isEmpty()) {
+            if (currentState.isLoading && currentState.hits.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -203,7 +253,7 @@ fun LiveConsoleSheet(
                 ) {
                     CircularProgressIndicator(color = Color(0xFF34D399))
                 }
-            } else if (!state.error.isNullOrBlank() && state.hits.isEmpty()) {
+            } else if (!currentState.error.isNullOrBlank() && currentState.hits.isEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = Color(0xFF35141C),
@@ -211,20 +261,20 @@ fun LiveConsoleSheet(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = state.error,
+                        text = currentState.error ?: "Error",
                         color = Color(0xFFFCA5A5),
                         fontSize = 12.5.sp,
                         modifier = Modifier.padding(14.dp)
                     )
                 }
-            } else if (state.hits.isEmpty()) {
+            } else if (currentState.hits.isEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = Color(0xFF141C2B),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Waiting for live Facebook SMS hits...",
+                        text = "Waiting for live SMS hits on console...",
                         color = Color(0xFF94A3B8),
                         fontSize = 13.sp,
                         modifier = Modifier.padding(16.dp)
@@ -234,10 +284,10 @@ fun LiveConsoleSheet(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 370.dp),
+                        .heightIn(max = 350.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(state.hits, key = { "${it.id}_${it.ts}" }) { hit ->
+                    items(currentState.hits, key = { "${it.id}_${it.ts}_${it.range}" }) { hit ->
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = Color(0xFF131B2B),
@@ -280,7 +330,7 @@ fun LiveConsoleSheet(
                                                 )
                                             }
                                             Text(
-                                                text = formatUnixTime(hit.ts),
+                                                text = "${hit.server} • ${formatUnixTime(hit.ts)}",
                                                 color = Color(0xFF64748B),
                                                 fontSize = 10.sp
                                             )
