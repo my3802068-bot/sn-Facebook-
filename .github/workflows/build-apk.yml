@@ -17,11 +17,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Java 17
+      - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
 
       - name: Verify Java environment
         run: |
@@ -33,21 +33,40 @@ jobs:
             exit 1
           fi
           echo "Detected Java major version: $JAVA_MAJOR"
-          if [ "$JAVA_MAJOR" -lt 17 ]; then
-            echo "ERROR: Active Java version ($JAVA_MAJOR) is lower than 17."
+          if [ "$JAVA_MAJOR" -lt 21 ]; then
+            echo "ERROR: Active Java version ($JAVA_MAJOR) is lower than 21."
             exit 1
           fi
-          echo "Java environment verified successfully (Java 17+)."
+          echo "Java environment verified successfully (Java 21+)."
+
+      - name: Set up Android SDK (API 36.1 & Build Tools 36.0.0)
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          echo "Using Android SDK at: $SDK_ROOT"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER=$(command -v sdkmanager || find "$SDK_ROOT/cmdline-tools" "$SDK_ROOT/tools" -name sdkmanager -type f 2>/dev/null | head -n 1)
+          if [ -z "$SDKMANAGER" ]; then
+            echo "ERROR: sdkmanager not found in $SDK_ROOT"
+            exit 1
+          fi
+          set +o pipefail
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
+          set -o pipefail
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-36.1" "platforms;android-36" "build-tools;36.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
 
-      - name: Create temporary debug keystore
+      - name: Prepare debug keystore
         run: |
           if [ -f "./debug.keystore" ]; then
             echo "debug.keystore already exists."
+          elif [ -f "./debug.keystore.base64" ]; then
+            echo "Restoring debug.keystore from debug.keystore.base64..."
+            base64 -d ./debug.keystore.base64 > ./debug.keystore
           else
             echo "Generating temporary debug keystore..."
             keytool -genkeypair \
@@ -60,11 +79,22 @@ jobs:
               -keysize 2048 \
               -validity 10000
           fi
-          if [ ! -f "./debug.keystore" ]; then
-            echo "ERROR: Failed to create ./debug.keystore"
+          if [ ! -s "./debug.keystore" ]; then
+            echo "ERROR: Failed to prepare ./debug.keystore"
             exit 1
           fi
-          echo "Temporary debug keystore verified."
+          echo "Debug keystore verified."
+
+      - name: Configure API secret if provided
+        env:
+          ARZEN_SMS_API_KEY_SECRET: ${{ secrets.ARZEN_SMS_API_KEY }}
+        run: |
+          if [ -n "$ARZEN_SMS_API_KEY_SECRET" ] && [ ! -f "./.env" ]; then
+            printf 'ARZEN_SMS_API_KEY=%s\n' "$ARZEN_SMS_API_KEY_SECRET" > ./.env
+            echo "Configured .env from GitHub repository secret."
+          else
+            echo "Using existing .env or .env.example fallback."
+          fi
 
       - name: Build debug APK
         run: |
