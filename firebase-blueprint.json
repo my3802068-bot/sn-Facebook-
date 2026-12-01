@@ -1,0 +1,153 @@
+{
+  "entities": {
+    "DeviceKeyLicense": {
+      "title": "DeviceKeyLicense",
+      "description": "Per-device license key record used for admin approval before unlocking the app for non-admin users.",
+      "type": "object",
+      "properties": {
+        "deviceKey": {
+          "type": "string",
+          "description": "Unique auto-generated device key identifier matching document ID."
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the device owner who registered this key."
+        },
+        "ownerEmail": {
+          "type": "string",
+          "description": "Google account email of the device owner."
+        },
+        "deviceName": {
+          "type": "string",
+          "description": "Human-readable Android device model/name."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "revoked"],
+          "description": "Approval state controlled by the admin."
+        },
+        "approvedBy": {
+          "type": "string",
+          "description": "Admin email or UID that approved or revoked the key."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "deviceKey",
+        "ownerUid",
+        "ownerEmail",
+        "deviceName",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SmsHistoryEntry": {
+      "title": "SmsHistoryEntry",
+      "description": "Per-user history record of ArzenSms virtual numbers used for Facebook account creation and their received OTP codes.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this SMS history record."
+        },
+        "numberId": {
+          "type": "integer",
+          "description": "ArzenSms numeric ID for this virtual number allocation."
+        },
+        "fullNumber": {
+          "type": "string",
+          "description": "Allocated phone number including country code."
+        },
+        "range": {
+          "type": "string",
+          "description": "Selected ArzenSms range prefix (e.g. 22501XXX)."
+        },
+        "country": {
+          "type": "string",
+          "description": "Country name associated with the number."
+        },
+        "serviceName": {
+          "type": "string",
+          "description": "Target service name (Facebook)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "success", "cancelled", "expired", "failed"],
+          "description": "Current OTP delivery status."
+        },
+        "otp": {
+          "type": "string",
+          "description": "Received OTP code, empty if pending/cancelled."
+        },
+        "message": {
+          "type": "string",
+          "description": "Full SMS message text returned by ArzenSms."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "numberId",
+        "fullNumber",
+        "range",
+        "country",
+        "serviceName",
+        "status",
+        "otp",
+        "message",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Verified admin record synced on admin sign-in.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "description": "Verified admin email address."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/device_keys/{deviceKey}": {
+      "schema": { "$ref": "#/entities/DeviceKeyLicense" },
+      "description": "Device license keys awaiting or granted admin approval."
+    },
+    "/users/{userId}/sms_history/{historyId}": {
+      "schema": { "$ref": "#/entities/SmsHistoryEntry" },
+      "description": "Per-user virtual number & OTP history for Facebook automation."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Bootstrapped admin registry."
+    }
+  }
+}

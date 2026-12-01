@@ -17,10 +17,15 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
@@ -38,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,12 +56,19 @@ fun EliteTopBar(
     accountCount: Int,
     isAutoMode: Boolean,
     isTwoXSpeed: Boolean,
+    isAdmin: Boolean,
     forcedAppLabel: String?,
+    activeRangeLabel: String?,
     onClearAllData: () -> Unit,
     onOpenForceSheet: () -> Unit,
+    onOpenRangesSheet: () -> Unit,
+    onOpenLiveConsole: () -> Unit,
+    onOpenHistorySheet: () -> Unit,
+    onOpenAdminPanel: () -> Unit,
     onSelectAccountCount: (Int) -> Unit,
     onSetAutoMode: (Boolean) -> Unit,
     onReloadAll: () -> Unit,
+    onSignOut: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -118,7 +131,7 @@ fun EliteTopBar(
                                 lineHeight = 18.sp
                             )
                             if (isTwoXSpeed) {
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
                                 Surface(
                                     shape = RoundedCornerShape(6.dp),
                                     color = Color(0xFFFACC15).copy(alpha = 0.2f),
@@ -133,6 +146,22 @@ fun EliteTopBar(
                                     )
                                 }
                             }
+                            if (isAdmin) {
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = Color(0xFF10B981).copy(alpha = 0.2f),
+                                    border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.6f))
+                                ) {
+                                    Text(
+                                        text = "ADMIN",
+                                        color = Color(0xFF34D399),
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
                         }
 
                         val statusText = buildString {
@@ -140,7 +169,9 @@ fun EliteTopBar(
                             if (accountCount > 1) {
                                 append(if (isAutoMode) " • Auto ON" else " • Manual")
                             }
-                            if (!forcedAppLabel.isNullOrBlank()) {
+                            if (!activeRangeLabel.isNullOrBlank()) {
+                                append(" • $activeRangeLabel")
+                            } else if (!forcedAppLabel.isNullOrBlank()) {
                                 append(" • $forcedAppLabel")
                             }
                         }
@@ -148,6 +179,7 @@ fun EliteTopBar(
                         Text(
                             text = statusText,
                             color = when {
+                                !activeRangeLabel.isNullOrBlank() -> Color(0xFFFB923C)
                                 accountCount > 1 && isAutoMode -> Color(0xFF34D399)
                                 !forcedAppLabel.isNullOrBlank() -> Color(0xFF38BDF8)
                                 accountCount > 1 -> Color(0xFFFBBF24)
@@ -162,15 +194,29 @@ fun EliteTopBar(
                     }
                 }
 
-                // Top Bar Action Icons: Clear Data, Force App Selector, and 3-Dot Menu
-                Row(
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // 3. Clear Data Icon at Top of Home Page
+                // Top Bar Action Icons: Clear Data, Force App Selector, Admin Panel (if Admin), and 3-Dot Menu
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (isAdmin) {
+                        IconButton(
+                            onClick = onOpenAdminPanel,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .testTag("top_admin_panel_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AdminPanelSettings,
+                                contentDescription = "Admin Approval Panel",
+                                tint = Color(0xFF34D399),
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+
+                    // Clear Data Icon at Top of Home Page
                     IconButton(
                         onClick = onClearAllData,
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(46.dp)
                             .testTag("top_clear_data_button")
                     ) {
                         Icon(
@@ -181,11 +227,11 @@ fun EliteTopBar(
                         )
                     }
 
-                    // 4. Force Icon (Select installed Facebook apps / Face Join)
+                    // Force Icon (Select installed Facebook apps / Face Join)
                     IconButton(
                         onClick = onOpenForceSheet,
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(46.dp)
                             .testTag("top_force_app_button")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -207,12 +253,12 @@ fun EliteTopBar(
                         }
                     }
 
-                    // 11 & 12. 3-Dot Menu (1, 2, 3 Cloud + Auto Mode OFF/ON + Reload)
+                    // 3-Dot Menu (1·2·3 Cloud, Auto Mode, FB Ranges, Live Console, History, Admin, Reload, Sign Out)
                     Box {
                         IconButton(
                             onClick = { menuExpanded = true },
                             modifier = Modifier
-                                .size(48.dp)
+                                .size(46.dp)
                                 .testTag("three_dot_menu_button")
                         ) {
                             Icon(
@@ -228,7 +274,7 @@ fun EliteTopBar(
                             containerColor = Color(0xFF111827),
                             shape = RoundedCornerShape(16.dp),
                             border = BorderStroke(1.dp, Color(0xFF23324D)),
-                            modifier = Modifier.widthIn(min = 255.dp, max = 290.dp)
+                            modifier = Modifier.widthIn(min = 265.dp, max = 300.dp)
                         ) {
                             // 1 · 2 · 3 Cloud (Accounts)
                             Column(
@@ -247,7 +293,7 @@ fun EliteTopBar(
                                     color = Color(0xFF94A3B8),
                                     fontSize = 11.sp
                                 )
-                                Spacer(modifier = Modifier.height(10.dp))
+                                Spacer(modifier = Modifier.height(8.dp))
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -267,7 +313,7 @@ fun EliteTopBar(
                                             ),
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(40.dp)
+                                                .height(38.dp)
                                                 .testTag("cloud_count_$count")
                                         ) {
                                             Box(contentAlignment = Alignment.Center) {
@@ -325,7 +371,7 @@ fun EliteTopBar(
                                         ),
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(38.dp)
+                                            .height(36.dp)
                                             .testTag("menu_auto_off")
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
@@ -355,7 +401,7 @@ fun EliteTopBar(
                                         ),
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(38.dp)
+                                            .height(36.dp)
                                             .testTag("menu_auto_on")
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
@@ -372,39 +418,143 @@ fun EliteTopBar(
 
                             HorizontalDivider(color = Color(0xFF1F2D45))
 
-                            // Reload All
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .clickable {
+                            // ArzenSms Upgrade Menu Items (FB Ranges, Live Console, History)
+                            MenuActionRow(
+                                icon = Icons.Default.LocalFireDepartment,
+                                iconTint = Color(0xFFFB923C),
+                                title = "FB Ranges (Auto Create)",
+                                badgeText = "HOT",
+                                badgeColor = Color(0xFFFB923C),
+                                testTag = "menu_fb_ranges_button",
+                                onClick = {
+                                    menuExpanded = false
+                                    onOpenRangesSheet()
+                                }
+                            )
+
+                            MenuActionRow(
+                                icon = Icons.Default.Podcasts,
+                                iconTint = Color(0xFF34D399),
+                                title = "Live Console (FB SMS)",
+                                badgeText = "LIVE",
+                                badgeColor = Color(0xFF34D399),
+                                testTag = "menu_live_console_button",
+                                onClick = {
+                                    menuExpanded = false
+                                    onOpenLiveConsole()
+                                }
+                            )
+
+                            MenuActionRow(
+                                icon = Icons.Default.History,
+                                iconTint = Color(0xFF38BDF8),
+                                title = "Number & OTP History",
+                                testTag = "menu_sms_history_button",
+                                onClick = {
+                                    menuExpanded = false
+                                    onOpenHistorySheet()
+                                }
+                            )
+
+                            if (isAdmin) {
+                                HorizontalDivider(color = Color(0xFF1F2D45))
+                                MenuActionRow(
+                                    icon = Icons.Default.AdminPanelSettings,
+                                    iconTint = Color(0xFF34D399),
+                                    title = "Admin Key Approvals",
+                                    badgeText = "ADMIN",
+                                    badgeColor = Color(0xFF34D399),
+                                    testTag = "menu_admin_panel_button",
+                                    onClick = {
                                         menuExpanded = false
-                                        onReloadAll()
+                                        onOpenAdminPanel()
                                     }
-                                    .padding(horizontal = 14.dp)
-                                    .testTag("menu_reload_button"),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Refresh,
-                                    contentDescription = "Reload",
-                                    tint = Color(0xFF38BDF8),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(
-                                    text = "Reload Facebook",
-                                    color = Color.White,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium
                                 )
                             }
+
+                            HorizontalDivider(color = Color(0xFF1F2D45))
+
+                            MenuActionRow(
+                                icon = Icons.Default.Refresh,
+                                iconTint = Color(0xFF38BDF8),
+                                title = "Reload Facebook",
+                                testTag = "menu_reload_button",
+                                onClick = {
+                                    menuExpanded = false
+                                    onReloadAll()
+                                }
+                            )
+
+                            MenuActionRow(
+                                icon = Icons.AutoMirrored.Filled.Logout,
+                                iconTint = Color(0xFF94A3B8),
+                                title = "Sign Out",
+                                testTag = "menu_sign_out_button",
+                                onClick = {
+                                    menuExpanded = false
+                                    onSignOut()
+                                }
+                            )
                         }
                     }
                 }
             }
 
             HorizontalDivider(color = Color(0xFF1A2438), thickness = 1.dp)
+        }
+    }
+}
+
+@Composable
+private fun MenuActionRow(
+    icon: ImageVector,
+    iconTint: Color,
+    title: String,
+    badgeText: String? = null,
+    badgeColor: Color = Color(0xFF38BDF8),
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+            Icon(
+                imageVector = icon,
+                contentDescription = title,
+                tint = iconTint,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = title,
+                color = Color.White,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (!badgeText.isNullOrBlank()) {
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = badgeColor.copy(alpha = 0.18f)
+            ) {
+                Text(
+                    text = badgeText,
+                    color = badgeColor,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
         }
     }
 }

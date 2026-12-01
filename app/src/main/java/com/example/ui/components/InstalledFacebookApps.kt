@@ -166,16 +166,23 @@ object FacebookAppHelper {
         }
     }
 
-    fun openTelegramProfile(context: Context, username: String = "shakib_Ahmed_007") {
+    fun openTelegramProfile(context: Context, username: String = "shakib_Ahmed_007", prefillText: String? = null) {
         val cleanUser = username.removePrefix("@")
+        val encodedText = prefillText?.takeIf { it.isNotBlank() }?.let { "&text=${Uri.encode(it)}" }.orEmpty()
+        val tgUri = Uri.parse("tg://resolve?domain=$cleanUser$encodedText")
+        val webUri = if (prefillText.isNullOrBlank()) {
+            Uri.parse("https://t.me/$cleanUser")
+        } else {
+            Uri.parse("https://t.me/$cleanUser?text=${Uri.encode(prefillText)}")
+        }
         try {
-            val tgIntent = Intent(Intent.ACTION_VIEW, Uri.parse("tg://resolve?domain=$cleanUser")).apply {
+            val tgIntent = Intent(Intent.ACTION_VIEW, tgUri).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(tgIntent)
         } catch (_: ActivityNotFoundException) {
             try {
-                val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/$cleanUser")).apply {
+                val webIntent = Intent(Intent.ACTION_VIEW, webUri).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(webIntent)
@@ -183,7 +190,7 @@ object FacebookAppHelper {
             }
         } catch (_: Throwable) {
             try {
-                val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/$cleanUser")).apply {
+                val webIntent = Intent(Intent.ACTION_VIEW, webUri).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(webIntent)

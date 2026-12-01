@@ -1,0 +1,906 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>ArzenSms API documentation</title><style>:root{--ac:#2f55c8}*{box-sizing:border-box}body{font:15px/1.65 -apple-system,Segoe UI,Inter,Roboto,sans-serif;max-width:900px;margin:0 auto;padding:0 18px 60px;color:#0e1722;background:#fff}header{margin:0 -18px 26px;padding:34px 24px;background:linear-gradient(135deg,#2f55c8,#5b7df0);color:#fff}header h1{margin:0;font-size:30px}header p{margin:6px 0 0;opacity:.88}h2{margin:38px 0 8px;padding-top:6px;font-size:22px;border-bottom:1px solid #e1e8ef;padding-bottom:6px}h3{margin:24px 0 6px;font-size:16px;color:#2f55c8}p{color:#33414f;margin:8px 0}code{background:#eef3f8;color:#1d3f9e;padding:1px 6px;border-radius:5px;font-size:.88em}pre{background:#0e1722;color:#d6e4f0;padding:14px 16px;border-radius:12px;overflow:auto;font-size:12.5px;line-height:1.6;margin:6px 0 14px}pre code{background:none;color:inherit;padding:0}.l{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#5d6d7e;margin:14px 0 4px}.ep{margin:12px 0;padding:10px 14px;border:1px solid #e1e8ef;border-radius:11px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;background:#f8fafc}.ep b{background:#dbeafe;color:#1d4ed8;padding:2px 9px;border-radius:6px;margin-right:10px;font-size:11px}.ep b.POST{background:#e0e7ff;color:#3730a3}.ep span{font-family:-apple-system,Segoe UI,sans-serif;color:#6b7b8c}table{border-collapse:collapse;width:100%;margin:12px 0 18px;font-size:14px}th,td{text-align:left;padding:8px 11px;border-bottom:1px solid #e6edf3;vertical-align:top}th{font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:#6b7b8c;background:#f4f7fb}td:first-child{font-weight:600}nav{display:flex;flex-wrap:wrap;gap:6px 14px;padding:14px 16px;border:1px solid #e1e8ef;border-radius:12px;background:#f8fafc;margin-bottom:8px}nav a{color:#2f55c8;text-decoration:none;font-size:14px}nav a:hover{text-decoration:underline}footer{margin-top:50px;color:#8a98a8;font-size:12px;text-align:center}@media print{header{-webkit-print-color-adjust:exact;print-color-adjust:exact}pre{white-space:pre-wrap}}</style><header><h1>ArzenSms API documentation</h1><p>Version 1.1 · Base URL <code style='background:rgba(255,255,255,.18);color:#fff'>http://arzensms.com/api/v1</code> · 2026-11-29</p></header><nav><a href='#s0'>Introduction</a><a href='#s1'>How it works</a><a href='#s2'>Authentication</a><a href='#s3'>Response format</a><a href='#s4'>Quick start</a><a href='#s5'>Countries &amp; services</a><a href='#s6'>Live console &amp; ranges</a><a href='#s7'>Get a number</a><a href='#s8'>Bulk numbers (count)</a><a href='#s9'>Get the OTP</a><a href='#s10'>Cancel</a><a href='#s11'>History &amp; OTPs</a><a href='#s12'>Account, wallet &amp; limits</a><a href='#s13'>Webhooks</a><a href='#s14'>Errors &amp; limits</a><a href='#s15'>OpenAPI (Swagger)</a><a href='#s16'>Ready-made code</a><a href='#s17'>Best practices &amp; troubleshooting</a><a href='#s18'>Simple Telegram bot (one user at a time)</a></nav><h2 id='s0'>Introduction</h2><p>The ArzenSms API lets you request virtual numbers and receive OTP codes from your own scripts and Telegram bots. Every endpoint lives under <code>http://arzensms.com/api/v1</code>. You earn the per-OTP rate for every successful code, exactly like on the website.</p><h2 id='s1'>How it works</h2><p>Everything you build on ArzenSms (a Telegram bot, a website, a script) follows the same five steps. Learn them once and every endpoint below makes sense.</p><table><tr><th>Step</th><th>What you do</th><th>Call</th></tr><tr><td>1. Choose</td><td>Decide what you need: a country, a range, or just a service. Use the live feed to see what is receiving SMS right now.</td><td>GET /countries · /ranges · /console</td></tr><tr><td>2. Take</td><td>Ask for a number. You get its id, the number in three formats and a deadline (expires_at, 10 minutes).</td><td>POST /numbers</td></tr><tr><td>3. Use</td><td>Give the number to the app or website that will send the SMS.</td><td>your own app</td></tr><tr><td>4. Receive</td><td>Wait for the OTP: long-poll one number, follow a cursor for many, or let us call your webhook.</td><td>GET /numbers/{id}?wait=25 · GET /otps?after_id= · webhook</td></tr><tr><td>5. Finish</td><td>Status becomes success and your earning is credited. Not needed any more? Cancel it so the slot is free again.</td><td>POST /numbers/{id}/cancel</td></tr></table><h3>Number status</h3><table><tr><th>Status</th><th>Meaning</th><th>What to do</th></tr><tr><td>pending</td><td>Waiting for the SMS. It has an expires_at.</td><td>Keep waiting (long-poll) or cancel.</td></tr><tr><td>success</td><td>The OTP arrived: otp and message are filled, your balance is credited.</td><td>Read the code. Nothing else to do.</td></tr><tr><td>expired</td><td>No SMS before expires_at.</td><td>Take a new number.</td></tr><tr><td>cancelled</td><td>You cancelled it (or cancel-all). The slot is free immediately.</td><td>Take a new number if needed.</td></tr><tr><td>failed</td><td>The provider reported a problem with this number.</td><td>Take a new number.</td></tr></table><h3>Three ways to receive the OTP</h3><table><tr><th>Method</th><th>Best for</th><th>How it works</th></tr><tr><td>Long-poll one number</td><td>A bot or script that handles one or a few numbers at a time. Simplest.</td><td>GET /numbers/{id}?wait=25 returns as soon as the OTP arrives (or after 25 s with status pending: just call again).</td></tr><tr><td>Cursor (all OTPs)</td><td>Many numbers or many users on one API key, no public URL needed.</td><td>GET /otps?after_id=N&amp;wait=25 returns every new OTP. Save the highest otp_id as your next N.</td></tr><tr><td>Webhook</td><td>A website or server with a public https address. Instant, no polling.</td><td>We POST each OTP to your webhook_url, signed, with 5 retries. Set it with POST /me/update.</td></tr></table><p>You can combine them: webhook for speed, cursor as a safety net after a restart.</p><h3>Words you will see</h3><table><tr><th>Word</th><th>Meaning</th></tr><tr><td>range / prefix</td><td>The first digits of a number. 22501XXX means a number that starts with 22501; X is any digit. Use 3 to 14 digits before the X.</td></tr><tr><td>service</td><td>The app the SMS comes from (WhatsApp, Telegram, Facebook …). Case-insensitive; aliases such as fb work; unknown names are accepted.</td></tr><tr><td>id and otp_id</td><td>id is the number's id (use it in /numbers/{id}). otp_id is the id of one received SMS and only ever grows: your cursor for /otps.</td></tr><tr><td>full_number / no_plus_number / national_number</td><td>+22501489962 / 22501489962 / 01489962. Pick the one the target app expects.</td></tr><tr><td>Times</td><td>All times are unix seconds (UTC). A number lives 10 minutes by default.</td></tr><tr><td>Bulk</td><td>Taking many numbers in one request (count &gt; 1). Needs approval from the admin.</td></tr></table><h2 id='s2'>Authentication</h2><p>Create an account, then copy your API key from Profile &amp; API. Send it with every request using either header:</p><div class=l>Header</div><pre><code>X-API-Key: zx_xxxxxxxxxxxxxxxxxxxxxxxx
+# or
+Authorization: Bearer zx_xxxxxxxxxxxxxxxxxxxxxxxx</code></pre><p>Treat the key like a password. Regenerate it from your profile if it leaks. Withdrawals, password and key changes are only available from the website session, never with an API key.</p><h2 id='s3'>Response format</h2><p>All responses are JSON with a boolean <code>ok</code>. Success wraps the payload in <code>data</code>; failure returns an <code>error</code> object with a stable <code>code</code>.</p><div class=l>Success</div><pre><code>{ "ok": true, "data": { ... } }</code></pre><div class=l>Error</div><pre><code>{ "ok": false, "error": { "code": "out_of_stock", "message": "No numbers available…" } }</code></pre><h2 id='s4'>Quick start</h2><p>The whole flow is two calls: request a number and give it to the service, then wait for the OTP (long-poll). Need many numbers or a live feed? See Bulk numbers, <code>/otps?after_id=</code> and <code>/ranges</code>.</p><div class=l>curl</div><pre><code># 1) request a number
+curl -X POST http://arzensms.com/api/v1/numbers \
+  -H "X-API-Key: YOUR_API_KEY" -H "Content-Type: application/json" \
+  -d '{"country":"Togo","service":"WhatsApp"}'
+
+# 2) wait up to 25s for the OTP (long-poll)
+curl "http://arzensms.com/api/v1/numbers/123?wait=25" -H "X-API-Key: YOUR_API_KEY"</code></pre><div class=l>Python</div><pre><code>import requests
+BASE = "http://arzensms.com/api/v1"
+H = {"X-API-Key": "YOUR_API_KEY"}
+
+r = requests.post(f"http://arzensms.com/numbers", headers=H, json={"country": "Togo", "service": "WhatsApp"}).json()
+if not r["ok"]:
+    raise SystemExit(r["error"]["message"])
+num = r["data"]
+print("Use this number:", num["number"])
+
+while True:  # long-poll, each call waits up to 25s
+    a = requests.get(f"http://arzensms.com/numbers/{num['id']}", headers=H, params={"wait": 25}).json()["data"]
+    if a["status"] != "pending":
+        break
+print(a["status"], a["otp"])</code></pre><div class=l>Node.js</div><pre><code>const BASE = "http://arzensms.com/api/v1";
+const H = { "X-API-Key": "YOUR_API_KEY", "Content-Type": "application/json" };
+
+const r = await (await fetch(`$http://arzensms.com/numbers`, { method: "POST", headers: H, body: JSON.stringify({ country: "Togo", service: "WhatsApp" }) })).json();
+if (!r.ok) throw new Error(r.error.message);
+let a = r.data;
+while (a.status === "pending") {
+  a = (await (await fetch(`$http://arzensms.com/numbers/${a.id}?wait=25`, { headers: H })).json()).data;
+}
+console.log(a.status, a.otp);</code></pre><h2 id='s5'>Countries &amp; services</h2><div class=ep><b class=GET>GET</b>/api/v1/countries <span>— countries and their networks</span></div><div class=ep><b class=GET>GET</b>/api/v1/services <span>— supported services</span></div><div class=ep><b class=GET>GET</b>/api/v1/hot <span>— ranges that received SMS in the last minutes</span></div><p>Service names are <b>case-insensitive</b> and aliases work (<code>fb</code> = Facebook, <code>gmail</code> = Google). A service that is not in the list is accepted too, it never breaks a request.</p><div class=l>curl</div><pre><code>curl http://arzensms.com/api/v1/countries \
+  -H "X-API-Key: YOUR_API_KEY"</code></pre><div class=l>Response</div><pre><code>{
+  "ok": true,
+  "data": [
+    {
+      "country": "Togo",
+      "networks": [
+        {
+          "id": 1,
+          "name": "Togo - Mobile - Togocel",
+          "type": "Mobile",
+          "operator": "Togocel"
+        }
+      ]
+    }
+  ]
+}</code></pre><div class=l>curl</div><pre><code>curl http://arzensms.com/api/v1/services \
+  -H "X-API-Key: YOUR_API_KEY"</code></pre><div class=l>Response</div><pre><code>{
+  "ok": true,
+  "data": {
+    "default_rate": 0.003,
+    "services": [
+      {
+        "name": "WhatsApp",
+        "rate": 0.003,
+        "aliases": []
+      },
+      {
+        "name": "Facebook",
+        "rate": 0.003,
+        "aliases": [
+          "fb"
+        ]
+      },
+      {
+        "name": "Google",
+        "rate": 0.003,
+        "aliases": [
+          "gmail"
+        ]
+      }
+    ],
+    "note": "Service names are case-insensitive…"
+  }
+}</code></pre><div class=l>curl</div><pre><code>curl http://arzensms.com/api/v1/hot \
+  -H "X-API-Key: YOUR_API_KEY"</code></pre><div class=l>Response</div><pre><code>{
+  "ok": true,
+  "data": [
+    {
+      "service": "Google",
+      "last_at": 1795076078,
+      "ranges": [
+        "22890XXX",
+        "22507XXX",
+        "63917XXX"
+      ]
+    }
+  ]
+}</code></pre><h2 id='s6'>Live console &amp; ranges</h2><div class=ep><b class=GET>GET</b>/api/v1/console?service=WhatsApp&amp;country=Togo&amp;limit=100&amp;after_id=0 <span>— live SMS feed (last 30 minutes)</span></div><table><tr><th>Field</th><th>Type</th><th>Description</th></tr><tr><td>service</td><td>string</td><td>Optional. Only this service (case-insensitive).</td></tr><tr><td>country</td><td>string</td><td>Optional. Only this country.</td></tr><tr><td>limit</td><td>int</td><td>Optional. 1–500, default 150.</td></tr><tr><td>after_id</td><td>int</td><td>Optional. Only hits with a larger id (poll for new hits).</td></tr></table><p>Each hit has <code>id</code>, <code>ts</code> (unix seconds), <code>service</code>, <code>range</code> (prefix + XXX), <code>country</code>, the masked <code>message</code> and <code>bulk</code> (<code>true</code> = you can take this range with <code>count</code> &gt; 1). The same response also carries the summary lists <code>apps, ranges, countries, langs, per_min</code> for the whole hour.</p><div class=l>curl</div><pre><code>curl http://arzensms.com/api/v1/console?service=whatsapp&amp;limit=2 \
+  -H "X-API-Key: YOUR_API_KEY"</code></pre><div class=l>Response</div><pre><code>{
+  "ok": true,
+  "data": {
+    "hits": [
+      {
+        "id": 6,
+        "ts": 1795076047,
+        "range": "22507XXX",
+        "sid": "WhatsApp",
+        "service": "WhatsApp",
+        "message": "Your WhatsApp code ••••••",
+        "country": "Ivory Coast",
+        "lang": "English",
+        "server": "Server 1",
+        "bulk": true
+      }
+    ],
+    "now": 1795076050,
+    "total": 120,
+    "per_min": [
+      0,
+      1,
+      4,
+      "…30 values"
+    ],
+    "apps": [
+      {
+        "name": "WhatsApp",
+        "c": 40
+      }
+    ],
+    "ranges": [
+      {
+        "name": "22507XXX",
+        "c": 12
+      }
+    ],
+    "countries": [
+      {
+        "name": "Ivory Coast",
+        "c": 30
+      }
+    ]
+  }
+}</code></pre><div class=ep><b class=GET>GET</b>/api/v1/ranges <span>— live ranges grouped by service (alias: /api/v1/liveaccess)</span></div><table><tr><th>Field</th><th>Type</th><th>Description</th></tr><tr><td>service</td><td>string</td><td>Optional. Only this service.</td></tr><tr><td>country</td><td>string</td><td>Optional. Only this country.</td></tr><tr><td>q</td><td>string</td><td>Optional. Search a prefix (22501), service or country.</td></tr><tr><td>page / per_page</td><td>int</td><td>Optional. per_page 1–200, default 50.</td></tr><tr><td>minutes</td><td>int</td><td>Optional. Look-back window 5–1440, default 60.</td></tr></table><p>Ranges that received SMS in the window, newest first. <code>items</code> is the flat list, <code>groups</code> is the same page grouped by service. <code>last_at</code> is when the range last got an SMS, <code>bulk</code> says whether Bulk is possible. The list is cached for about 60 seconds (<code>cached_at</code>).</p><div class=l>curl</div><pre><code>curl http://arzensms.com/api/v1/ranges?service=Telegram&amp;per_page=2 \
+  -H "X-API-Key: YOUR_API_KEY"</code></pre><div class=l>Response</div><pre><code>{
+  "ok": true,
+  "data": {
+    "items": [
+      {
+        "service": "Telegram",
+        "range": "92300XXX",
+        "prefix": "92300",
+        "country": "Pakistan",
+        "dial": "92",
+        "count": 5,
+        "last_at": 1795076042,
+        "bulk": true
+      }
+    ],
+    "groups": [
+      {
+        "service": "Telegram",
+        "count": 5,
+        "last_at": 1795076042,
+        "ranges": [
+          {
+            "range": "92300XXX",
+            "country": "Pakistan",
+            "count": 5,
+            "last_at": 1795076042,
+            "bulk": true
+          }
+        ]
+      }
+    ],
+    "total": 1,
+    "page": 1,
+    "per_page": 2,
+    "pages": 1,
+    "window_min": 60,
+    "cached_at": 1795076050,
+    "now": 1795076060
+  }
+}</code></pre><h2 id='s7'>Get a number</h2><div class=ep><b class=POST>POST</b>/api/v1/numbers <span>— allocate a number</span></div><p>Send JSON. You need at least one of <code>country</code>, <code>range</code> or <code>service</code>. We pick the best available provider automatically and fail over if one is down.</p><table><tr><th>Field</th><th>Type</th><th>Description</th></tr><tr><td>country</td><td>string</td><td>Country name from /countries, e.g. Togo (case-insensitive).</td></tr><tr><td>network_id</td><td>int</td><td>Optional. A specific network id from /countries.</td></tr><tr><td>range</td><td>string</td><td>Optional. Digits are the number prefix, X means any digit: 22501XXX gives a number that starts with 22501. 3–14 digits before the first X.</td></tr><tr><td>service</td><td>string</td><td>Optional. WhatsApp, Telegram, Facebook, any name. Used for OTP matching.</td></tr><tr><td>count</td><td>int</td><td>Optional. More than 1 = Bulk (see Bulk numbers).</td></tr><tr><td>national_format</td><td>bool</td><td>Optional. true: number is returned without the country code.</td></tr><tr><td>remove_plus</td><td>bool</td><td>Optional. true: number is digits only, no +.</td></tr></table><div class=l>curl</div><pre><code>curl -X POST http://arzensms.com/api/v1/numbers \
+  -H "X-API-Key: YOUR_API_KEY" -H "Content-Type: application/json" \
+  -d '{"range":"22501XXX","service":"Telegram"}'</code></pre><div class=l>Response</div><pre><code>{
+  "ok": true,
+  "data": {
+    "id": 123,
+    "number": "22501489962",
+    "full_number": "+22501489962",
+    "national_number": "01489962",
+    "no_plus_number": "22501489962",
+    "dial": "225",
+    "country": "Ivory Coast",
+    "operator": "Orange",
+    "service": "Telegram",
+    "status": "pending",
+    "otp": "",
+    "message": "",
+    "range": "22501",
+    "created_at": 1760000000,
+    "expires_at": 1760000600
+  }
+}</code></pre><p>Every number comes in all three shapes: <code>full_number</code> (+225…), <code>no_plus_number</code> (225…) and <code>national_number</code> (without the country code). <code>number</code> stays as in the first version of the API, unless you ask for <code>national_format</code> or <code>remove_plus</code>. Status values: <code>pending</code>, <code>success</code>, <code>expired</code>, <code>cancelled</code>. A number lives for 10 minutes by default (<code>expires_at</code>).</p><h2 id='s8'>Bulk numbers (count)</h2><div class=ep><b class=POST>POST</b>/api/v1/numbers <span>— count &gt; 1 takes many numbers in one call</span></div><div class=ep><b class=GET>GET</b>/api/v1/bulk/info <span>— are you allowed, and the limits</span></div><div class=ep><b class=POST>POST</b>/api/v1/bulk/request <span>— ask the admin for Bulk access</span></div><p>Add <code>count</code> (2 or more) to the same request. Optional <code>ttl_min</code> must be one of <code>presets</code> from <code>/bulk/info</code>. If fewer numbers are available you get what exists, with <code>partial: true</code> and a <code>reason</code>. Without Bulk access you get <code>bulk_not_allowed</code>; asking for more than the limit gives <code>bulk_limit</code>.</p><div class=l>curl</div><pre><code>curl -X POST http://arzensms.com/api/v1/numbers \
+  -H "X-API-Key: YOUR_API_KEY" -H "Content-Type: application/json" \
+  -d '{"range":"22501XXX","service":"WhatsApp","count":3,"ttl_min":10}'</code></pre><div class=l>Response</div><pre><code>{
+  "ok": true,
+  "data": {
+    "items": [
+      {
+        "id": 124,
+        "number": "22501111111",
+        "full_number": "+22501111111",
+        "status": "pending",
+        "…": "same fields as one number"
+      },
+      "…2 more"
+    ],
+    "requested": 3,
+    "got": 3,
+    "partial": false,
+    "reason": "",
+    "ttl_min": 10,
+    "country": "Ivory Coast",
+    "expires_at": 1760000600,
+    "now": 1760000000
+  }
+}</code></pre><div class=l>Error</div><pre><code>{
+  "ok": false,
+  "error": {
+    "code": "bulk_not_allowed",
+    "message": "Bulk numbers need approval first. Send POST /bulk/request and wait for the admin."
+  }
+}</code></pre><div class=l>curl</div><pre><code>curl http://arzensms.com/api/v1/bulk/info \
+  -H "X-API-Key: YOUR_API_KEY"</code></pre><div class=l>Response</div><pre><code>{
+  "ok": true,
+  "data": {
+    "enabled": true,
+    "allowed": true,
+    "client": true,
+    "request": "",
+    "max_qty": 50,
+    "max_active": 100,
+    "presets": [
+      5,
+      10,
+      20,
+      30
+    ],
+    "countries": [],
+    "active": 0
+  }
+}</code></pre><div class=l>curl</div><pre><code>curl -X POST http://arzensms.com/api/v1/bulk/request -H "X-API-Key: YOUR_API_KEY"</code></pre><div class=l>Response</div><pre><code>{
+  "ok": true,
+  "data": {
+    "enabled": true,
+    "allowed": false,
+    "request": "pending",
+    "max_qty": 50,
+    "max_active": 100,
+    "presets": [
+      5,
+      10,
+      20,
+      30
+    ]
+  }
+}</code></pre><p>More Bulk calls: <code>GET /bulk/active</code> (active Bulk numbers, same fields as a number inside <code>items</code>), <code>POST /bulk/cancel</code> (cancel them all, returns <code>{"cancelled": n}</code>) and the older <code>POST /bulk/take</code> with <code>{range, qty, ttl_min, service}</code>.</p><h2 id='s9'>Get the OTP</h2><div class=ep><b class=GET>GET</b>/api/v1/numbers/{id}?wait=25 <span>— status + OTP + all SMS, optionally long-poll</span></div><p><code>wait</code> (0–30 seconds) keeps the request open until the OTP arrives or the time runs out, so your bot does not need to hammer the API. When <code>status</code> is <code>success</code> the fields <code>otp</code> and <code>message</code> are filled. <code>messages</code> lists every SMS stored for this number (each with its own <code>id</code>, <code>ts</code>, <code>otp</code>, <code>message</code>), <code>otp_count</code> is its length. <code>national_format</code> and <code>remove_plus</code> work here too.</p><div class=l>curl</div><pre><code>curl http://arzensms.com/api/v1/numbers/123?wait=25 \
+  -H "X-API-Key: YOUR_API_KEY"</code></pre><div class=l>Response</div><pre><code>{
+  "ok": true,
+  "data": {
+    "id": 123,
+    "number": "22501489962",
+    "full_number": "+22501489962",
+    "national_number": "01489962",
+    "no_plus_number": "22501489962",
+    "country": "Ivory Coast",
+    "operator": "Orange",
+    "service": "Telegram",
+    "status": "success",
+    "otp": "99887",
+    "message": "Telegram code 99887",
+    "created_at": 1760000000,
+    "expires_at": 1760000600,
+    "completed_at": 1760000045,
+    "messages": [
+      {
+        "id": 41,
+        "ts": 1760000045,
+        "otp": "99887",
+        "message": "Telegram code 99887",
+        "service": "Telegram"
+      }
+    ],
+    "otp_count": 1
+  }
+}</code></pre><h2 id='s10'>Cancel</h2><div class=ep><b class=POST>POST</b>/api/v1/numbers/{id}/cancel <span>— cancel one pending number</span></div><div class=ep><b class=POST>POST</b>/api/v1/numbers/cancel-all <span>— cancel every pending number</span></div><p>A cancelled number frees its slot at once, so you can request a new one right away (it counts against <code>max_active</code> only while it is pending).</p><div class=l>curl</div><pre><code>curl -X POST http://arzensms.com/api/v1/numbers/123/cancel -H "X-API-Key: YOUR_API_KEY"</code></pre><div class=l>Response</div><pre><code>{
+  "ok": true,
+  "data": {
+    "id": 123,
+    "number": "22501489962",
+    "status": "cancelled",
+    "otp": "",
+    "completed_at": 1760000100,
+    "…": "same fields as GET /numbers/{id}"
+  }
+}</code></pre><div class=l>curl</div><pre><code>curl -X POST http://arzensms.com/api/v1/numbers/cancel-all -H "X-API-Key: YOUR_API_KEY"</code></pre><div class=l>Response</div><pre><code>{
+  "ok": true,
+  "data": {
+    "cancelled": 3,
+    "ids": [
+      125,
+      126,
+      127
+    ]
+  }
+}</code></pre><h2 id='s11'>History &amp; OTPs</h2><div class=ep><b class=GET>GET</b>/api/v1/numbers?status=success&amp;page=1&amp;per_page=20&amp;q=225 <span>— your numbers, newest first</span></div><div class=ep><b class=GET>GET</b>/api/v1/otps?limit=50&amp;after_id=0&amp;wait=25 <span>— your OTPs, with a cursor</span></div><div class=ep><b class=GET>GET</b>/api/v1/stats/summary?days=7 <span>— totals, success rate, daily series</span></div><div class=l>curl</div><pre><code>curl http://arzensms.com/api/v1/numbers?status=success&amp;per_page=1 \
+  -H "X-API-Key: YOUR_API_KEY"</code></pre><div class=l>Response</div><pre><code>{
+  "ok": true,
+  "data": {
+    "items": [
+      {
+        "id": 123,
+        "number": "22501489962",
+        "status": "success",
+        "otp": "99887",
+        "…": "same fields as a number"
+      }
+    ],
+    "total": 57,
+    "page": 1,
+    "per_page": 1
+  }
+}</code></pre><p><b>OTP cursor. </b>Every received SMS has an <code>otp_id</code> that only grows. Without <code>after_id</code> you get the newest OTPs first (like before). With <code>after_id=N</code> you get only OTPs with a larger <code>otp_id</code>, oldest first, so the last item is your next cursor. Add <code>wait=25</code> to hold the request until a new OTP arrives. Optional filters: <code>service</code>, <code>number</code>. <code>id</code> is the number id (use it with /numbers/{id}), <code>otp_id</code> is the cursor, <code>ts</code> is the time of the SMS.</p><div class=l>curl</div><pre><code>curl http://arzensms.com/api/v1/otps?after_id=40&amp;wait=25 \
+  -H "X-API-Key: YOUR_API_KEY"</code></pre><div class=l>Response</div><pre><code>{
+  "ok": true,
+  "data": [
+    {
+      "id": 123,
+      "otp_id": 41,
+      "number": "22501489962",
+      "full_number": "+22501489962",
+      "service": "Telegram",
+      "status": "success",
+      "otp": "99887",
+      "message": "Telegram code 99887",
+      "ts": 1760000045,
+      "country": "Ivory Coast",
+      "operator": "Orange",
+      "created_at": 1760000000
+    }
+  ]
+}</code></pre><div class=l>Python (cursor loop)</div><pre><code>import requests, time
+BASE = "http://arzensms.com/api/v1"
+H = {"X-API-Key": "YOUR_API_KEY"}
+
+cursor = 0   # start at 0, or save the last otp_id you handled
+while True:
+    r = requests.get(f"http://arzensms.com/otps", headers=H, params={"after_id": cursor, "wait": 25}, timeout=40).json()
+    if not r["ok"]:
+        time.sleep(int(r["error"].get("retry_after", 3)))
+        continue
+    for o in r["data"]:
+        print(o["number"], o["service"], o["otp"])
+        cursor = max(cursor, o["otp_id"])</code></pre><div class=l>curl</div><pre><code>curl http://arzensms.com/api/v1/stats/summary?days=2 \
+  -H "X-API-Key: YOUR_API_KEY"</code></pre><div class=l>Response</div><pre><code>{
+  "ok": true,
+  "data": {
+    "days": 2,
+    "total": 10,
+    "success": 7,
+    "success_rate": 70,
+    "earnings": 0.021,
+    "series": {
+      "labels": [
+        "Nov 18",
+        "Nov 19"
+      ],
+      "dates": [
+        "2026-11-18",
+        "2026-11-19"
+      ],
+      "total": [
+        4,
+        6
+      ],
+      "success": [
+        3,
+        4
+      ],
+      "failed": [
+        1,
+        2
+      ],
+      "earnings": [
+        0.009,
+        0.012
+      ]
+    },
+    "services": [
+      {
+        "name": "WhatsApp",
+        "c": 5
+      }
+    ],
+    "carriers": [
+      {
+        "name": "Orange",
+        "c": 6
+      }
+    ],
+    "balance": 1.25,
+    "lifetime": 3.4
+  }
+}</code></pre><h2 id='s12'>Account, wallet &amp; limits</h2><div class=ep><b class=GET>GET</b>/api/v1/me <span>— username, balance, api_key, webhook_url</span></div><div class=ep><b class=POST>POST</b>/api/v1/me/update <span>— set webhook_url, telegram, email</span></div><div class=ep><b class=GET>GET</b>/api/v1/wallet <span>— balance, ledger, withdrawals</span></div><div class=ep><b class=GET>GET</b>/api/v1/limits <span>— your limits and how much you used</span></div><div class=l>curl</div><pre><code>curl http://arzensms.com/api/v1/me \
+  -H "X-API-Key: YOUR_API_KEY"</code></pre><div class=l>Response</div><pre><code>{
+  "ok": true,
+  "data": {
+    "id": 2,
+    "username": "tester",
+    "role": "client",
+    "balance": 1.25,
+    "lifetime": 3.4,
+    "created_at": 1795076131,
+    "email": "tester@example.com",
+    "api_key": "zx_xxxxxxxxxxxxxxxx",
+    "ref_code": "testref",
+    "telegram": "",
+    "webhook_url": "",
+    "last_login": null
+  }
+}</code></pre><div class=l>curl</div><pre><code>curl -X POST http://arzensms.com/api/v1/me/update \
+  -H "X-API-Key: YOUR_API_KEY" -H "Content-Type: application/json" \
+  -d '{"webhook_url":"https://my-bot.example.com/otp"}'</code></pre><div class=l>Response</div><pre><code>{
+  "ok": true,
+  "data": {
+    "id": 2,
+    "username": "tester",
+    "webhook_url": "https://my-bot.example.com/otp",
+    "…": "same as GET /me"
+  }
+}</code></pre><div class=l>curl</div><pre><code>curl http://arzensms.com/api/v1/wallet \
+  -H "X-API-Key: YOUR_API_KEY"</code></pre><div class=l>Response</div><pre><code>{
+  "ok": true,
+  "data": {
+    "balance": 1.25,
+    "lifetime": 3.4,
+    "pending": 0,
+    "rule": {
+      "enabled": true,
+      "daily": 0,
+      "used_24h": 0
+    },
+    "networks": {
+      "USDT-TRC20": {
+        "label": "USDT (TRC20)",
+        "min": 5,
+        "max": 500,
+        "fee": 1
+      }
+    },
+    "addresses": [],
+    "ledger": [
+      {
+        "id": 9,
+        "type": "otp",
+        "amount": 0.003,
+        "ref": "#123",
+        "note": "Telegram OTP",
+        "created_at": 1760000045
+      }
+    ],
+    "withdrawals": []
+  }
+}</code></pre><div class=l>curl</div><pre><code>curl http://arzensms.com/api/v1/limits \
+  -H "X-API-Key: YOUR_API_KEY"</code></pre><div class=l>Response</div><pre><code>{
+  "ok": true,
+  "data": {
+    "requests_per_min": 300,
+    "requests_last_min": 12,
+    "numbers_per_min": 300,
+    "numbers_last_min": 2,
+    "max_active": 200,
+    "active": 2,
+    "bulk": {
+      "allowed": true,
+      "max_count": 50,
+      "max_active": 100,
+      "active": 0,
+      "ttl_presets": [
+        5,
+        10,
+        20,
+        30
+      ],
+      "request_status": ""
+    }
+  }
+}</code></pre><p>The site owner can give any account its own limits (Owner API: <code>POST /api/v1/admin/users/{id}</code> with <code>{"action":"limits","requests_per_min":600,"numbers_per_min":300,"max_active":400}</code>, 0 = site default).</p><h2 id='s13'>Webhooks</h2><div class=ep><b class=POST>POST</b>/api/v1/me/webhook/test <span>— send a sample event to your URL</span></div><div class=ep><b class=GET>GET</b>/api/v1/me/webhook/log <span>— result of your latest deliveries</span></div><p>Set a <code>webhook_url</code> and we POST every received OTP to it as JSON. Respond with any 2xx status. Each request carries <code>X-Arzen-Signature</code> = hex HMAC-SHA256 of the raw body, keyed with your API key, plus <code>X-Arzen-Event</code>, <code>X-Arzen-Attempt</code> and <code>X-Arzen-Timestamp</code>. If your server is down or answers with an error, we <b>retry up to 5 times</b> (after 0 s, 4 s, 20 s, 90 s and 5 min). 400/401/403/404/410 answers are not retried. Make your handler safe to receive the same OTP twice (use <code>otp_id</code>).</p><div class=l>Payload</div><pre><code>{
+  "event": "otp",
+  "id": 123,
+  "otp_id": 41,
+  "number": "22501489962",
+  "full_number": "+22501489962",
+  "no_plus_number": "22501489962",
+  "national_number": "01489962",
+  "otp": "99887",
+  "message": "Telegram code 99887",
+  "service": "Telegram",
+  "country": "Ivory Coast",
+  "operator": "Orange",
+  "status": "success",
+  "time": 1760000045,
+  "ts": 1760000045
+}</code></pre><div class=l>Verify (Python)</div><pre><code>import hmac, hashlib
+
+def valid(raw_body: bytes, signature: str, api_key: str) -&gt; bool:
+    mac = hmac.new(api_key.encode(), raw_body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(mac, signature)</code></pre><div class=l>curl</div><pre><code>curl -X POST http://arzensms.com/api/v1/me/webhook/test -H "X-API-Key: YOUR_API_KEY"</code></pre><div class=l>Response</div><pre><code>{
+  "ok": true,
+  "data": {
+    "delivered": true,
+    "http_status": 200,
+    "error": "",
+    "ms": 140,
+    "url": "https://my-bot.example.com/otp"
+  }
+}</code></pre><div class=l>curl</div><pre><code>curl http://arzensms.com/api/v1/me/webhook/log?limit=2 \
+  -H "X-API-Key: YOUR_API_KEY"</code></pre><div class=l>Response</div><pre><code>{
+  "ok": true,
+  "data": [
+    {
+      "ts": 1760000046,
+      "event": "otp",
+      "ref": "123",
+      "ok": true,
+      "http": 200,
+      "attempts": 1,
+      "error": "",
+      "ms": 95
+    },
+    {
+      "ts": 1759999000,
+      "event": "otp",
+      "ref": "119",
+      "ok": false,
+      "http": 500,
+      "attempts": 5,
+      "error": "HTTP 500",
+      "ms": 40
+    }
+  ]
+}</code></pre><h2 id='s14'>Errors &amp; limits</h2><p>A failed call returns <code>ok: false</code> and <code>error.code</code>. When you are slowed down (HTTP 429) the response has a <code>Retry-After</code> header and <code>error.retry_after</code> (seconds): wait that long, then retry.</p><div class=l>Response</div><pre><code>{
+  "ok": false,
+  "error": {
+    "code": "rate_limited",
+    "message": "Too many requests, please slow down. Retry in 12s.",
+    "retry_after": 12
+  }
+}</code></pre><table><tr><th>HTTP</th><th>code</th><th>Meaning</th></tr><tr><td>401</td><td>unauthorized</td><td>Missing or wrong API key.</td></tr><tr><td>403</td><td>banned / forbidden</td><td>Account suspended or action not allowed with an API key.</td></tr><tr><td>404</td><td>out_of_stock</td><td>No numbers for this selection right now. Try another range or country. (The old name no_stock is still sent as error.alias.)</td></tr><tr><td>404</td><td>bad_country</td><td>Country not found. Use /countries.</td></tr><tr><td>400</td><td>bad_range</td><td>range needs 3–14 digits before the X, e.g. 22501XXX.</td></tr><tr><td>400</td><td>bad_service</td><td>Service name has no usable characters. Unknown names are fine.</td></tr><tr><td>400</td><td>bad_count</td><td>count is not a whole number ≥ 1.</td></tr><tr><td>403</td><td>bulk_not_allowed</td><td>Bulk is not enabled for you or for this range. Send POST /bulk/request.</td></tr><tr><td>400 / 429</td><td>bulk_limit</td><td>count is above the allowed maximum (error.max_count) or your active Bulk limit is reached.</td></tr><tr><td>429</td><td>rate_limited</td><td>Too many requests. See Retry-After.</td></tr><tr><td>429</td><td>too_many_active</td><td>Too many pending numbers. Cancel some (POST /numbers/cancel-all) or wait.</td></tr><tr><td>429</td><td>busy</td><td>Provider is busy, retry in a few seconds (Retry-After: 3).</td></tr><tr><td>502</td><td>provider_error</td><td>Upstream provider error — safe to retry.</td></tr><tr><td>503</td><td>maintenance</td><td>Numbers are paused for maintenance.</td></tr></table><p>Default limits (the owner can change them, and can give one account its own): <code>300</code> requests per minute per API key (all endpoints together), <code>300</code> number requests per minute and <code>200</code> simultaneous pending numbers. See <code>GET /limits</code> for your own values. Always check <code>ok</code> before reading <code>data</code>.</p><h2 id='s15'>OpenAPI (Swagger)</h2><div class=ep><b class=GET>GET</b>/api/v1/openapi.json <span>— machine-readable description, no key needed</span></div><p>Import it in Postman, Insomnia or Swagger UI, or hand it to an AI to generate a client: /api/v1/openapi.json.</p><div class=l>curl</div><pre><code>curl http://arzensms.com/api/v1/openapi.json</code></pre><div class=l>Response</div><pre><code>{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "ArzenSms API",
+    "version": "1.1"
+  },
+  "servers": [
+    {
+      "url": "https://your-site"
+    }
+  ],
+  "paths": {
+    "/api/v1/numbers": {
+      "post": {
+        "summary": "Get a number (count &gt; 1 = Bulk)"
+      }
+    },
+    "…": "…"
+  }
+}</code></pre><h2 id='s16'>Ready-made code</h2><p>Copy, put your key in, run. The clients, the Bulk flow and the webhook receiver were run against a live ArzenSms server before they were written down. They already handle the things that go wrong in real life: slow answers, <code>429</code> with <code>Retry-After</code>, provider hiccups and numbers nobody used.</p><h3>A reusable client (Python, Node.js, PHP)</h3><p>One small class that retries safely, obeys <code>Retry-After</code>, long-polls for the OTP and cancels a number nobody used. Use it in your bot or website instead of raw requests.</p><div class=l>Python</div><pre><code>import time
+import requests
+
+
+class ArzenError(Exception):
+    def __init__(self, code, message, retry_after=0):
+        super().__init__(f"{code}: {message}")
+        self.code, self.retry_after = code, retry_after
+
+
+class Arzen:
+    def __init__(self, api_key, base="http://arzensms.com/api/v1", timeout=40):
+        self.base, self.timeout = base.rstrip("/"), timeout
+        self.http = requests.Session()
+        self.http.headers["X-API-Key"] = api_key
+
+    def call(self, method, path, retries=3, **kw):
+        for attempt in range(retries + 1):
+            try:
+                r = self.http.request(method, self.base + path, timeout=self.timeout, **kw)
+                j = r.json()
+            except (requests.RequestException, ValueError):      # network problem or non-JSON answer
+                if attempt == retries:
+                    raise
+                time.sleep(2 ** attempt)
+                continue
+            if j["ok"]:
+                return j["data"]
+            e = j["error"]
+            wait = int(e.get("retry_after") or 0)
+            if r.status_code in (429, 502, 503) and attempt &lt; retries:
+                time.sleep(wait or 2 ** attempt)                  # obey Retry-After
+                continue
+            raise ArzenError(e["code"], e["message"], wait)
+
+    def get_number(self, **opts):                                 # country=, range=, service=, count=
+        return self.call("POST", "/numbers", json=opts)
+
+    def wait_otp(self, number_id, max_wait=600):
+        end = time.time() + max_wait
+        while time.time() &lt; end:
+            n = self.call("GET", f"/numbers/{number_id}", params={"wait": 25})
+            if n["status"] != "pending":
+                return n
+        return self.call("POST", f"/numbers/{number_id}/cancel")  # give the slot back
+
+    def cancel(self, number_id):
+        return self.call("POST", f"/numbers/{number_id}/cancel")
+
+    def cancel_all(self):
+        return self.call("POST", "/numbers/cancel-all")
+
+
+if __name__ == "__main__":
+    api = Arzen("YOUR_API_KEY")
+    n = api.get_number(country="Togo", service="WhatsApp")
+    print("Use this number:", n["full_number"])
+    done = api.wait_otp(n["id"])
+    print(done["status"], done["otp"])</code></pre><div class=l>Node.js</div><pre><code>export class Arzen {
+  constructor(key, base = "http://arzensms.com/api/v1") { this.key = key; this.base = base.replace(/\/$/, ""); }
+
+  async call(method, path, { body, query, retries = 3 } = {}) {
+    const qs = query ? "?" + new URLSearchParams(query) : "";
+    for (let attempt = 0; ; attempt++) {
+      let res, j;
+      try {
+        res = await fetch(this.base + path + qs, {
+          method, signal: AbortSignal.timeout(40000),
+          headers: { "X-API-Key": this.key, "Content-Type": "application/json" },
+          body: body ? JSON.stringify(body) : undefined,
+        });
+        j = await res.json();
+      } catch (e) {                                   // network problem or non-JSON answer
+        if (attempt &gt;= retries) throw e;
+        await new Promise((r) =&gt; setTimeout(r, 2 ** attempt * 1000));
+        continue;
+      }
+      if (j.ok) return j.data;
+      const wait = Number(j.error.retry_after || 0);
+      if ([429, 502, 503].includes(res.status) &amp;&amp; attempt &lt; retries) {
+        await new Promise((r) =&gt; setTimeout(r, (wait || 2 ** attempt) * 1000));   // obey Retry-After
+        continue;
+      }
+      throw Object.assign(new Error(j.error.code + ": " + j.error.message), { code: j.error.code, retryAfter: wait });
+    }
+  }
+
+  getNumber(opts) { return this.call("POST", "/numbers", { body: opts }); }
+
+  async waitOtp(id, maxWaitSec = 600) {
+    const end = Date.now() + maxWaitSec * 1000;
+    while (Date.now() &lt; end) {
+      const n = await this.call("GET", `/numbers/${id}`, { query: { wait: 25 } });
+      if (n.status !== "pending") return n;
+    }
+    return this.call("POST", `/numbers/${id}/cancel`);   // give the slot back
+  }
+}
+
+// const api = new Arzen("YOUR_API_KEY");
+// const n = await api.getNumber({ country: "Togo", service: "WhatsApp" });
+// console.log("Use this number:", n.full_number);
+// const done = await api.waitOtp(n.id);
+// console.log(done.status, done.otp);</code></pre><div class=l>PHP</div><pre><code>&lt;?php
+function arzen($method, $path, $body = null, $query = []) {
+    $url = "http://arzensms.com/api/v1" . $path . ($query ? "?" . http_build_query($query) : "");
+    for ($try = 0; $try &lt; 4; $try++) {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_CUSTOMREQUEST =&gt; $method, CURLOPT_RETURNTRANSFER =&gt; true, CURLOPT_TIMEOUT =&gt; 40,
+            CURLOPT_HTTPHEADER =&gt; ["X-API-Key: YOUR_API_KEY", "Content-Type: application/json"],
+        ]);
+        if ($body !== null) curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($body));
+        $raw = curl_exec($ch);
+        $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        $j = $raw ? json_decode($raw, true) : null;
+        if ($j &amp;&amp; $j["ok"]) return $j["data"];
+        $retry = $j["error"]["retry_after"] ?? 0;
+        if (in_array($status, [0, 429, 502, 503]) &amp;&amp; $try &lt; 3) { sleep($retry ?: 2 ** $try); continue; }
+        throw new Exception(($j["error"]["code"] ?? "network") . ": " . ($j["error"]["message"] ?? "no answer"));
+    }
+}
+
+$n = arzen("POST", "/numbers", ["country" =&gt; "Togo", "service" =&gt; "WhatsApp"]);
+echo "Use this number: " . $n["full_number"] . "\n";
+do {                                                    // long-poll until the OTP arrives
+    $n = arzen("GET", "/numbers/" . $n["id"], null, ["wait" =&gt; 25]);
+} while ($n["status"] === "pending");
+echo $n["status"] . " " . $n["otp"] . "\n";</code></pre><h3>A website (the key stays on your server)</h3><p><b>Never put your API key in browser JavaScript or in a mobile app</b>: anyone can read it and use your account. Build a tiny backend that talks to ArzenSms, and let your page talk to that backend. Also remember which user got which number <code>id</code> and only return the OTP to that user.</p><div class=l>Backend (Node.js)</div><pre><code>// server.js - your website's BACKEND. The browser talks to YOUR server, never to ArzenSms directly.
+import express from "express";
+import { Arzen } from "./arzen.mjs";                  // the client from "Ready-made clients"
+
+const api = new Arzen(process.env.ARZEN_KEY);           // the key lives in an environment variable
+const app = express();
+app.use(express.json());
+
+app.post("/api/get-number", async (req, res) =&gt; {
+  try {
+    const n = await api.getNumber({ country: req.body.country, service: req.body.service });
+    res.json({ id: n.id, number: n.full_number, expires_at: n.expires_at });
+  } catch (e) {
+    res.status(e.code === "out_of_stock" ? 404 : 502).json({ error: e.code || "failed" });
+  }
+});
+
+app.get("/api/otp/:id", async (req, res) =&gt; {           // the page calls this in a loop
+  try {
+    const n = await api.call("GET", `/numbers/${req.params.id}`, { query: { wait: 20 } });
+    res.json({ status: n.status, otp: n.otp });
+  } catch (e) {
+    res.status(502).json({ error: e.code || "failed" });
+  }
+});
+
+app.listen(3000);</code></pre><div class=l>Page (HTML)</div><pre><code>&lt;button onclick="getNumber()"&gt;Get number&lt;/button&gt;
+&lt;p id="out"&gt;&lt;/p&gt;
+&lt;script&gt;
+const show = (t) =&gt; (document.getElementById("out").textContent = t);
+
+async function getNumber() {
+  const r = await (await fetch("/api/get-number", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ country: "Togo", service: "WhatsApp" }),
+  })).json();
+  if (r.error) return show("No number: " + r.error);
+  show("Use " + r.number + " - waiting for the code...");
+  for (;;) {                                   // ask YOUR server until the OTP arrives
+    const s = await (await fetch("/api/otp/" + r.id)).json();
+    if (s.status !== "pending") return show(s.otp ? "Code: " + s.otp : "Number " + s.status);
+  }
+}
+&lt;/script&gt;</code></pre><h3>A Telegram bot for many users</h3><p>One background loop follows the OTP cursor for everybody and sends each code to the chat that asked for that number. This scales to hundreds of users on a single API key, with no polling per user.</p><div class=l>aiogram 3</div><pre><code>import asyncio, aiohttp
+from aiogram import Bot, Dispatcher
+from aiogram.filters import Command
+from aiogram.types import Message
+
+API, HEAD = "http://arzensms.com/api/v1", {"X-API-Key": "YOUR_API_KEY"}
+bot, dp = Bot("TELEGRAM_BOT_TOKEN"), Dispatcher()
+waiting = {}                      # number id -&gt; chat id   (use a database in production)
+
+
+async def api(s, method, path, **kw):
+    async with s.request(method, API + path, headers=HEAD, **kw) as r:
+        return await r.json()
+
+
+@dp.message(Command("get"))
+async def get_number(m: Message):
+    parts = m.text.split(maxsplit=2)                     # /get &lt;service&gt; &lt;country&gt;
+    if len(parts) &lt; 3:
+        return await m.answer("Usage: /get &lt;service&gt; &lt;country&gt;")
+    async with aiohttp.ClientSession() as s:
+        r = await api(s, "POST", "/numbers", json={"service": parts[1], "country": parts[2]})
+    if not r["ok"]:
+        return await m.answer("❌ " + r["error"]["message"])
+    waiting[r["data"]["id"]] = m.chat.id
+    await m.answer(f"📱 {r['data']['full_number']}\nI will message you when the code arrives.")
+
+
+async def otp_worker():                                  # ONE loop serves every user
+    async with aiohttp.ClientSession() as s:
+        first = await api(s, "GET", "/otps", params={"limit": 1})
+        cursor = first["data"][0]["otp_id"] if first["data"] else 0
+        while True:
+            try:
+                r = await api(s, "GET", "/otps", params={"after_id": cursor, "wait": 25})
+            except aiohttp.ClientError:
+                await asyncio.sleep(3)
+                continue
+            if not r["ok"]:
+                await asyncio.sleep(int(r["error"].get("retry_after", 3)))
+                continue
+            for o in r["data"]:
+                cursor = max(cursor, o["otp_id"])
+                chat = waiting.pop(o["id"], None)
+                if chat:
+                    await bot.send_message(chat, f"✅ {o['service']}: {o['otp']}")
+
+
+async def main():
+    asyncio.create_task(otp_worker())
+    await dp.start_polling(bot)
+
+asyncio.run(main())</code></pre><h3>Receive OTPs by webhook</h3><p>Set the URL once (<code>POST /me/update</code> with <code>webhook_url</code>), then test it with <code>POST /me/webhook/test</code>. Verify the signature on the raw body, answer with any 2xx, and ignore an <code>otp_id</code> you already handled (retries can deliver twice).</p><div class=l>Python (Flask)</div><pre><code>import hashlib, hmac
+from flask import Flask, request, abort
+
+API_KEY = "YOUR_API_KEY"          # the same key that owns the numbers
+app = Flask(__name__)
+seen = set()                      # use Redis / a database table in production
+
+
+@app.post("/otp")
+def otp():
+    raw = request.get_data()                                            # the RAW body, before any JSON parsing
+    mac = hmac.new(API_KEY.encode(), raw, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(mac, request.headers.get("X-Arzen-Signature", "")):
+        abort(401)
+    e = request.get_json(force=True)
+    if e["event"] == "otp" and e["otp_id"] not in seen:                 # retries can deliver the same OTP twice
+        seen.add(e["otp_id"])
+        print("OTP", e["otp"], "for", e["full_number"], e["service"])   # &lt;- hand it to your bot / website here
+    return "", 200                                                      # any 2xx = delivered</code></pre><div class=l>Node.js (Express)</div><pre><code>const express = require("express");
+const crypto = require("crypto");
+const API_KEY = "YOUR_API_KEY";
+const seen = new Set();                                    // use Redis / a database table in production
+
+const app = express();
+app.post("/otp", express.raw({ type: "*/*" }), (req, res) =&gt; {   // keep the RAW body for the signature
+  const mac = crypto.createHmac("sha256", API_KEY).update(req.body).digest("hex");
+  const sig = String(req.get("X-Arzen-Signature") || "");
+  if (mac.length !== sig.length || !crypto.timingSafeEqual(Buffer.from(mac), Buffer.from(sig))) return res.sendStatus(401);
+  const e = JSON.parse(req.body);
+  if (e.event === "otp" &amp;&amp; !seen.has(e.otp_id)) {          // retries can deliver the same OTP twice
+    seen.add(e.otp_id);
+    console.log("OTP", e.otp, "for", e.full_number, e.service);   // &lt;- hand it to your bot / website here
+  }
+  res.sendStatus(200);                                      // any 2xx = delivered
+});
+app.listen(3000);</code></pre><h3>Many numbers at once (Bulk)</h3><p>Check that Bulk is allowed, take a batch with <code>count</code>, follow the OTP cursor, then free what is left. Uses the client from above.</p><div class=l>Python</div><pre><code>import time
+from arzen import Arzen, ArzenError
+
+api = Arzen("YOUR_API_KEY")
+info = api.call("GET", "/bulk/info")
+if not info["allowed"]:
+    api.call("POST", "/bulk/request")                      # ask the admin once, then wait for approval
+    raise SystemExit("Bulk access requested - try again after the admin approves.")
+
+batch = api.call("POST", "/numbers", json={"range": "22501XXX", "service": "WhatsApp", "count": 20, "ttl_min": 10})
+print(f"got {batch['got']} of {batch['requested']} numbers", batch["reason"] or "")
+numbers = {n["id"]: n["full_number"] for n in batch["items"]}
+
+cursor = api.call("GET", "/otps", params={"limit": 1})     # start after the newest OTP you already have
+cursor = cursor[0]["otp_id"] if cursor else 0
+deadline = time.time() + batch["ttl_min"] * 60
+while numbers and time.time() &lt; deadline:
+    for o in api.call("GET", "/otps", params={"after_id": cursor, "wait": 25}):
+        cursor = max(cursor, o["otp_id"])
+        if o["id"] in numbers:
+            print(numbers.pop(o["id"]), "-&gt;", o["otp"])
+api.call("POST", "/numbers/cancel-all")                    # free whatever did not get an OTP</code></pre><h2 id='s17'>Best practices &amp; troubleshooting</h2><h3>Do this</h3><table><tr><th>Topic</th><th>Do</th></tr><tr><td>Check every answer</td><td>Read ok first. On false, use error.code (stable) for your logic and error.message for people.</td></tr><tr><td>Slow down when asked</td><td>On HTTP 429 wait Retry-After seconds, then retry. Never retry in a tight loop.</td></tr><tr><td>Do not poll hard</td><td>Use ?wait=25 (long-poll) or the /otps cursor. One call can wait for you up to 30 seconds.</td></tr><tr><td>Free what you do not use</td><td>Cancel unused numbers (or POST /numbers/cancel-all). A pending number counts against max_active.</td></tr><tr><td>Never lose an OTP</td><td>Save the highest otp_id you handled. After a restart, continue from it with /otps?after_id=.</td></tr><tr><td>Handle duplicates</td><td>A webhook can arrive twice (retries). Remember the otp_id you already processed.</td></tr><tr><td>Handle out_of_stock</td><td>Try another range or country, or wait a few seconds. Use /ranges to see what is live now.</td></tr><tr><td>Protect the key</td><td>Keep it in an environment variable, one key per bot or website. Regenerate it in your profile if it leaks.</td></tr><tr><td>Set timeouts</td><td>Long-poll calls can take 25 s: use a client timeout of about 40 s.</td></tr><tr><td>Cache the catalog</td><td>/countries and /services rarely change; /ranges is cached for 60 s on our side. Do not call them for every user.</td></tr></table><h3>When something is wrong</h3><table><tr><th>You see</th><th>Likely cause</th><th>Fix</th></tr><tr><td>unauthorized (401)</td><td>Missing, wrong or regenerated API key.</td><td>Send X-API-Key: zx_… exactly as shown in Profile &amp; API.</td></tr><tr><td>out_of_stock (404)</td><td>No number for that country / range / service right now.</td><td>Try another range or country, or retry shortly. Look at /ranges for live ranges.</td></tr><tr><td>bad_range (400)</td><td>range has fewer than 3 or more than 14 digits before X.</td><td>Use e.g. 22501XXX.</td></tr><tr><td>rate_limited (429)</td><td>More than your requests per minute.</td><td>Wait Retry-After seconds. See GET /limits for your own limit.</td></tr><tr><td>too_many_active (429)</td><td>Too many numbers still pending.</td><td>Cancel unused ones (POST /numbers/cancel-all) or wait for them to finish.</td></tr><tr><td>bulk_not_allowed (403)</td><td>Bulk is not approved for you, or not for this range.</td><td>POST /bulk/request, or take one number at a time.</td></tr><tr><td>Number stays pending</td><td>The SMS was not sent, or it was sent to a different number.</td><td>Wait until expires_at, then take a new number. Do not reuse a number for another service.</td></tr><tr><td>Webhook never arrives</td><td>URL not public, not https, or your server returns an error.</td><td>POST /me/webhook/test, then read GET /me/webhook/log for the HTTP code.</td></tr><tr><td>Signature does not match</td><td>You verified the parsed JSON, not the raw body, or used the wrong key.</td><td>HMAC-SHA256 of the raw bytes, keyed with your API key.</td></tr></table><h3>Before you go live</h3><table><tr><th>Check</th><th>Done when</th></tr><tr><td>Key is safe</td><td>It is only on your server / bot host, not in a page or an app.</td></tr><tr><td>Errors handled</td><td>Your code reads ok and reacts to out_of_stock, rate_limited and too_many_active.</td></tr><tr><td>OTP is never lost</td><td>You follow a cursor or a webhook with dedupe, and survive a restart.</td></tr><tr><td>Slots are freed</td><td>Cancel or cancel-all runs when the user leaves or the number expires.</td></tr><tr><td>Webhook tested</td><td>POST /me/webhook/test returns delivered: true.</td></tr><tr><td>Limits known</td><td>GET /limits matches what your traffic needs; ask the admin to raise it if not.</td></tr></table><h2 id='s18'>Simple Telegram bot (one user at a time)</h2><p>A complete bot: <code>/get WhatsApp Togo</code> gives a number and then sends the OTP when it arrives.</p><div class=l>aiogram 3</div><pre><code>import asyncio, aiohttp
+from aiogram import Bot, Dispatcher
+from aiogram.filters import Command
+from aiogram.types import Message
+
+TOKEN = "TELEGRAM_BOT_TOKEN"
+API = "http://arzensms.com/api/v1"
+HEAD = {"X-API-Key": "YOUR_API_KEY"}
+
+bot = Bot(TOKEN)
+dp = Dispatcher()
+
+async def call(s, method, path, **kw):
+    async with s.request(method, API + path, headers=HEAD, **kw) as r:
+        return await r.json()
+
+@dp.message(Command("get"))
+async def get_number(m: Message):
+    parts = m.text.split(maxsplit=2)          # /get &lt;service&gt; &lt;country&gt;
+    if len(parts) &lt; 3:
+        return await m.answer("Usage: /get &lt;service&gt; &lt;country&gt;")
+    service, country = parts[1], parts[2]
+    async with aiohttp.ClientSession() as s:
+        r = await call(s, "POST", "/numbers", json={"service": service, "country": country})
+        if not r["ok"]:
+            return await m.answer("❌ " + r["error"]["message"])
+        a = r["data"]
+        await m.answer(f"📱 Your number: {a['full_number']}\nWaiting for the code…")
+        for _ in range(24):                    # about 10 minutes
+            r = await call(s, "GET", f"/numbers/{a['id']}", params={"wait": 25})
+            a = r["data"]
+            if a["status"] == "success":
+                return await m.answer(f"✅ OTP: {a['otp']}\n{a['message']}")
+            if a["status"] != "pending":
+                return await m.answer("⌛ Number " + a["status"])
+
+asyncio.run(dp.start_polling(bot))</code></pre><div class=l>python-telegram-bot</div><pre><code>import requests
+from telegram.ext import Application, CommandHandler
+
+API = "http://arzensms.com/api/v1"
+HEAD = {"X-API-Key": "YOUR_API_KEY"}
+
+async def get(update, ctx):
+    service, country = ctx.args[0], " ".join(ctx.args[1:])
+    r = requests.post(f"{API}/numbers", headers=HEAD, json={"service": service, "country": country}).json()
+    if not r["ok"]:
+        return await update.message.reply_text(r["error"]["message"])
+    a = r["data"]
+    await update.message.reply_text("Number: " + a["full_number"])
+    while a["status"] == "pending":
+        a = requests.get(f"{API}/numbers/{a['id']}", headers=HEAD, params={"wait": 25}).json()["data"]
+    await update.message.reply_text(a["otp"] or a["status"])
+
+app = Application.builder().token("TELEGRAM_BOT_TOKEN").build()
+app.add_handler(CommandHandler("get", get))
+app.run_polling()</code></pre><p>Need something that is not here? Contact the admin from your profile.</p><footer>ArzenSms API documentation · v1.1 · exported 2026-11-29</footer></html>

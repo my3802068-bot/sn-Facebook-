@@ -1,6 +1,9 @@
 package com.example
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -29,7 +32,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,15 +44,38 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.ADMIN_TELEGRAM_HANDLE
+import com.example.data.ArzenSmsApi
+import com.example.data.CredentialAuthHelper
+import com.example.data.CredentialAuthHelper.authStateFlow
+import com.example.data.EliteFirebaseRepository
+import com.example.ui.EliteViewModel
+import com.example.ui.UiState
+import com.example.ui.components.ActiveNumberOtpBanner
+import com.example.ui.components.AdminPanelSheet
+import com.example.ui.components.AuthGateScreen
 import com.example.ui.components.DeveloperSplashOverlay
+import com.example.ui.components.DeviceLockScreen
 import com.example.ui.components.EliteBottomControls
 import com.example.ui.components.EliteTopBar
 import com.example.ui.components.FacebookAppHelper
 import com.example.ui.components.FacebookPaneView
+import com.example.ui.components.FacebookRangesSheet
 import com.example.ui.components.ForceFacebookAppSheet
 import com.example.ui.components.InstalledFacebookApp
+import com.example.ui.components.LiveConsoleSheet
 import com.example.ui.components.MultiAccountManager
+import com.example.ui.components.SmsHistorySheet
 import com.example.ui.theme.MyApplicationTheme
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -57,7 +85,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             MyApplicationTheme(darkTheme = true) {
-                EliteApp()
+                EliteRootApp()
             }
         }
     }
@@ -73,16 +101,135 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun EliteApp() {
+fun EliteRootApp() {
+    val context = LocalContext.current
+    val auth = remember { Firebase.auth }
+    val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    var showIntroSplash by remember { mutableStateOf(true) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF070B14))
+    ) {
+        val user = currentUser
+        if (user == null) {
+            AuthGateScreen(onAuthSuccess = { })
+        } else {
+            key(user.uid) {
+                val eliteViewModel: EliteViewModel = viewModel(
+                    key = user.uid,
+                    factory = viewModelFactory {
+                        initializer {
+                            val app = checkNotNull(this[APPLICATION_KEY]) {
+                                "APPLICATION_KEY missing from CreationExtras"
+                            }
+                            val dbId = app.getString(R.string.firestore_database_id)
+                            val db = FirebaseFirestore.getInstance(dbId)
+                            val deviceKey = EliteFirebaseRepository.getOrCreateLocalDeviceKey(app)
+                            val deviceName = EliteFirebaseRepository.getDeviceModelName()
+                            EliteViewModel(
+                                repository = EliteFirebaseRepository(db),
+                                arzenApi = ArzenSmsApi(),
+                                currentUserId = user.uid,
+                                deviceKey = deviceKey,
+                                deviceName = deviceName
+                            )
+                        }
+                    }
+                )
+
+                val licenseState by eliteViewModel.deviceLicenseState.collectAsStateWithLifecycle()
+                val credentialManager = remember(context) { CredentialManager.create(context) }
+                val coroutineScope = rememberCoroutineScope()
+
+                val license = (licenseState as? UiState.Success)?.data
+                val isApproved = eliteViewModel.isAdmin || license?.status == "approved"
+
+                if (isApproved) {
+                    EliteWorkspace(
+                        eliteViewModel = eliteViewModel,
+                        onSignOut = {
+                            CredentialAuthHelper.signOut(credentialManager, coroutineScope)
+                        }
+                    )
+                } else {
+                    val statusStr = license?.status ?: "pending"
+                    val isLoading = licenseState is UiState.Loading
+                    val errorMsg = (licenseState as? UiState.Error)?.message
+
+                    DeviceLockScreen(
+                        deviceKey = eliteViewModel.deviceKey,
+                        licenseStatus = statusStr,
+                        userEmail = user.email.orEmpty(),
+                        isLoading = isLoading,
+                        errorMessage = errorMsg,
+                        onCopyKey = {
+                            copyPlainText(context, "E lite Device Key", eliteViewModel.deviceKey)
+                        },
+                        onMessageOwnerTelegram = {
+                            copyPlainText(context, "E lite Device Key", eliteViewModel.deviceKey)
+                            val msg = "Assalamu Alaikum! Please approve my E lite Device Key:\n${eliteViewModel.deviceKey}"
+                            FacebookAppHelper.openTelegramProfile(
+                                context = context,
+                                username = ADMIN_TELEGRAM_HANDLE,
+                                prefillText = msg
+                            )
+                        },
+                        onRetryRegistration = {
+                            eliteViewModel.retryDeviceKeyRegistration()
+                        },
+                        onSignOut = {
+                            CredentialAuthHelper.signOut(credentialManager, coroutineScope)
+                        }
+                    )
+                }
+            }
+        }
+
+        // 5-Second Welcome Overlay: @shakib_Ahmed_007 & clickable "Admin • Developed by Shakib"
+        AnimatedVisibility(
+            visible = showIntroSplash,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            DeveloperSplashOverlay(
+                onOpenTelegramProfile = {
+                    FacebookAppHelper.openTelegramProfile(context, ADMIN_TELEGRAM_HANDLE)
+                },
+                onFinished = {
+                    showIntroSplash = false
+                }
+            )
+        }
+    }
+}
+
+@Composable
+fun EliteWorkspace(
+    eliteViewModel: EliteViewModel,
+    onSignOut: () -> Unit
+) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var showIntroSplash by remember { mutableStateOf(true) }
     var showForceSheet by remember { mutableStateOf(false) }
+    var showRangesSheet by remember { mutableStateOf(false) }
+    var showConsoleSheet by remember { mutableStateOf(false) }
+    var showHistorySheet by remember { mutableStateOf(false) }
+    var showAdminSheet by remember { mutableStateOf(false) }
+
     var installedFacebookApps by remember {
         mutableStateOf<List<InstalledFacebookApp>>(emptyList())
     }
+
+    val rangesState by eliteViewModel.rangesState.collectAsStateWithLifecycle()
+    val consoleState by eliteViewModel.consoleState.collectAsStateWithLifecycle()
+    val autoCreateSession by eliteViewModel.autoCreateState.collectAsStateWithLifecycle()
+    val smsHistoryState by eliteViewModel.smsHistoryState.collectAsStateWithLifecycle()
+    val apiHistory by eliteViewModel.apiHistory.collectAsStateWithLifecycle()
+    val allKeysState by eliteViewModel.allDeviceKeysState.collectAsStateWithLifecycle()
 
     // File chooser for photo/file uploads inside Facebook WebViews
     var fileUploadCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
@@ -124,6 +271,43 @@ fun EliteApp() {
         }
     }
 
+    val onNumberAllocatedCallback: (com.example.data.ArzenNumberData) -> Unit = remember(manager) {
+        { number ->
+            manager.startFacebookAutoCreateWithNumber(
+                fullNumber = number.fullNumber,
+                noPlusNumber = number.noPlusNumber
+            )
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar("Number added to FB: ${number.fullNumber}")
+            }
+        }
+    }
+
+    val onOtpReceivedCallback: (String, String, com.example.data.ArzenNumberData) -> Unit =
+        remember(manager) {
+            { otp, _, _ ->
+                manager.injectOtpIntoFacebook(otp, copyToClipboardAlso = true)
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar("OTP $otp copied & pasted into Facebook!")
+                }
+            }
+        }
+
+    // Auto-swap number when Facebook reports an existing account on the allocated number
+    DisposableEffect(manager, eliteViewModel) {
+        manager.onFacebookNumberAlreadyUsed = { _, reason ->
+            eliteViewModel.swapToFreshNumber(
+                reason = reason,
+                isAutoDetectedDuplicate = true,
+                onNumberAllocated = onNumberAllocatedCallback,
+                onOtpReceived = onOtpReceivedCallback
+            )
+        }
+        onDispose {
+            manager.onFacebookNumberAlreadyUsed = null
+        }
+    }
+
     // Preserve active WebViews across 1 / 2 / 3 layout changes
     val paneContents = remember(manager) {
         List(3) { index ->
@@ -143,9 +327,14 @@ fun EliteApp() {
         }
     }
 
-    BackHandler(enabled = showForceSheet || manager.canAnyGoBack()) {
+    val anyOverlayOpen = showForceSheet || showRangesSheet || showConsoleSheet || showHistorySheet || showAdminSheet
+    BackHandler(enabled = anyOverlayOpen || manager.canAnyGoBack()) {
         when {
             showForceSheet -> showForceSheet = false
+            showRangesSheet -> showRangesSheet = false
+            showConsoleSheet -> showConsoleSheet = false
+            showHistorySheet -> showHistorySheet = false
+            showAdminSheet -> showAdminSheet = false
             else -> manager.handleSystemBack()
         }
     }
@@ -171,12 +360,13 @@ fun EliteApp() {
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                // Top Bar with Clear Data icon, Force Facebook App icon, and 3-Dot Menu
                 EliteTopBar(
                     accountCount = manager.accountCount,
                     isAutoMode = manager.isAutoMode,
                     isTwoXSpeed = manager.isTwoXSpeed,
+                    isAdmin = eliteViewModel.isAdmin,
                     forcedAppLabel = manager.forcedAppLabel,
+                    activeRangeLabel = autoCreateSession.selectedRange?.let { "${it.flagEmoji} ${it.range}" },
                     onClearAllData = {
                         manager.clearAllData {
                             coroutineScope.launch {
@@ -187,6 +377,20 @@ fun EliteApp() {
                     onOpenForceSheet = {
                         installedFacebookApps = FacebookAppHelper.discoverInstalledFacebookApps(context)
                         showForceSheet = true
+                    },
+                    onOpenRangesSheet = {
+                        eliteViewModel.loadFacebookRanges()
+                        showRangesSheet = true
+                    },
+                    onOpenLiveConsole = {
+                        showConsoleSheet = true
+                    },
+                    onOpenHistorySheet = {
+                        eliteViewModel.refreshApiHistory()
+                        showHistorySheet = true
+                    },
+                    onOpenAdminPanel = {
+                        showAdminSheet = true
                     },
                     onSelectAccountCount = { count ->
                         manager.updateAccountCount(count)
@@ -215,12 +419,15 @@ fun EliteApp() {
                         coroutineScope.launch {
                             snackbarHostState.showSnackbar("Reloading Facebook...")
                         }
+                    },
+                    onSignOut = {
+                        eliteViewModel.cancelActiveNumber()
+                        manager.clearAutoCreateTargets()
+                        onSignOut()
                     }
                 )
 
-                // Top Control Deck (Right below Top Bar, above Facebook pages):
-                // Row 1 (Above action buttons): Dark Mode (OFF/ON) & Desktop Site (OFF/ON)
-                // Row 2 (Action buttons): UID Copy, Cookies Copy, and 2x Speed
+                // Top Control Deck: Dark Mode & Desktop Site above UID Copy, Cookies Copy & 2x Speed
                 EliteBottomControls(
                     isDarkMode = manager.isDarkMode,
                     isDesktopMode = manager.isDesktopMode,
@@ -267,6 +474,38 @@ fun EliteApp() {
                     }
                 )
 
+                // Active Auto-Create Number & OTP Box HUD
+                ActiveNumberOtpBanner(
+                    session = autoCreateSession,
+                    onCopyNumber = { num ->
+                        manager.copyPlainText("Phone Number", num)
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar("Copied number: $num")
+                        }
+                    },
+                    onCopyAndPasteOtp = { otp ->
+                        manager.injectOtpIntoFacebook(otp, copyToClipboardAlso = true)
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar("OTP $otp copied & pasted!")
+                        }
+                    },
+                    onSwapNumber = {
+                        eliteViewModel.swapToFreshNumber(
+                            reason = "Manual number swap",
+                            isAutoDetectedDuplicate = false,
+                            onNumberAllocated = onNumberAllocatedCallback,
+                            onOtpReceived = onOtpReceivedCallback
+                        )
+                    },
+                    onCancelSession = {
+                        eliteViewModel.cancelActiveNumber()
+                        manager.clearAutoCreateTargets()
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar("Auto Create session stopped")
+                        }
+                    }
+                )
+
                 // Multi-Account Home Page Grid (1 to 3 Facebook panes)
                 val count = manager.accountCount
                 Box(
@@ -287,18 +526,10 @@ fun EliteApp() {
                                 modifier = Modifier.fillMaxSize(),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxWidth()
-                                ) {
+                                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                                     paneContents[0](2, false)
                                 }
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxWidth()
-                                ) {
+                                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                                     paneContents[1](2, false)
                                 }
                             }
@@ -308,25 +539,13 @@ fun EliteApp() {
                                 modifier = Modifier.fillMaxSize(),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxWidth()
-                                ) {
+                                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                                     paneContents[0](3, false)
                                 }
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxWidth()
-                                ) {
+                                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                                     paneContents[1](3, false)
                                 }
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxWidth()
-                                ) {
+                                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                                     paneContents[2](3, false)
                                 }
                             }
@@ -364,20 +583,96 @@ fun EliteApp() {
             )
         }
 
-        // 5-Second Welcome Overlay: @shakib_Ahmed_007 & clickable "Developed by Shakib"
-        AnimatedVisibility(
-            visible = showIntroSplash,
-            enter = fadeIn(),
-            exit = fadeOut()
-        ) {
-            DeveloperSplashOverlay(
-                onOpenTelegramProfile = {
-                    FacebookAppHelper.openTelegramProfile(context, "shakib_Ahmed_007")
+        // 3-Dot -> Facebook Ranges Sheet (Auto Facebook Create)
+        if (showRangesSheet) {
+            FacebookRangesSheet(
+                state = rangesState,
+                onRefresh = { eliteViewModel.loadFacebookRanges() },
+                onSelectRange = { rangeItem ->
+                    showRangesSheet = false
+                    eliteViewModel.startAutoCreateWithRange(
+                        rangeItem = rangeItem,
+                        onNumberAllocated = onNumberAllocatedCallback,
+                        onOtpReceived = onOtpReceivedCallback
+                    )
                 },
-                onFinished = {
-                    showIntroSplash = false
-                }
+                onDismiss = { showRangesSheet = false }
+            )
+        }
+
+        // 3-Dot -> Live Console (Facebook SMS Feed)
+        if (showConsoleSheet) {
+            LiveConsoleSheet(
+                state = consoleState,
+                onStartPolling = { eliteViewModel.startConsolePolling() },
+                onStopPolling = { eliteViewModel.stopConsolePolling() },
+                onRefreshNow = { eliteViewModel.refreshConsoleOnce() },
+                onUseRangeFromHit = { hit ->
+                    showConsoleSheet = false
+                    eliteViewModel.startAutoCreateFromRangeString(
+                        rangeCode = hit.range,
+                        country = hit.country,
+                        onNumberAllocated = onNumberAllocatedCallback,
+                        onOtpReceived = onOtpReceivedCallback
+                    )
+                },
+                onDismiss = { showConsoleSheet = false }
+            )
+        }
+
+        // 3-Dot -> Number & OTP History
+        if (showHistorySheet) {
+            SmsHistorySheet(
+                firestoreHistoryState = smsHistoryState,
+                apiHistory = apiHistory,
+                onRefresh = { eliteViewModel.refreshApiHistory() },
+                onCopyNumber = { num ->
+                    manager.copyPlainText("Phone Number", num)
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar("Copied: $num")
+                    }
+                },
+                onCopyOtp = { otp ->
+                    manager.copyPlainText("OTP Code", otp)
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar("OTP copied: $otp")
+                    }
+                },
+                onDismiss = { showHistorySheet = false }
+            )
+        }
+
+        // Admin Key Approval Panel
+        if (showAdminSheet && eliteViewModel.isAdmin) {
+            AdminPanelSheet(
+                keysState = allKeysState,
+                onApproveKey = { key ->
+                    eliteViewModel.adminApproveKey(key) { res ->
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar(
+                                if (res.isSuccess) "Approved key: $key"
+                                else res.exceptionOrNull()?.message ?: "Approve failed"
+                            )
+                        }
+                    }
+                },
+                onRevokeKey = { key ->
+                    eliteViewModel.adminRevokeKey(key) { res ->
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar(
+                                if (res.isSuccess) "Revoked key: $key"
+                                else res.exceptionOrNull()?.message ?: "Revoke failed"
+                            )
+                        }
+                    }
+                },
+                onDismiss = { showAdminSheet = false }
             )
         }
     }
+}
+
+private fun copyPlainText(context: Context, label: String, text: String) {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
 }

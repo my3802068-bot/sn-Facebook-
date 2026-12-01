@@ -101,11 +101,17 @@ class SyncWebView(context: Context) : WebView(context) {
 
 class EliteSyncBridge(
     private val paneIndex: Int,
-    private val onEventCaptured: (sourcePane: Int, payloadJson: String) -> Unit
+    private val onEventCaptured: (sourcePane: Int, payloadJson: String) -> Unit,
+    private val onNumberUsedCaptured: (sourcePane: Int, reason: String) -> Unit
 ) {
     @JavascriptInterface
     fun onAction(payloadJson: String) {
         onEventCaptured(paneIndex, payloadJson)
+    }
+
+    @JavascriptInterface
+    fun onNumberAlreadyUsed(reason: String) {
+        onNumberUsedCaptured(paneIndex, reason)
     }
 }
 
@@ -118,6 +124,12 @@ class MultiAccountManager(
     private val defaultUserAgents = mutableMapOf<Int, String>()
     private val compactFlags = mutableMapOf<Int, Boolean>()
     private var lastUserInteractionMs = 0L
+
+    var onFacebookNumberAlreadyUsed: ((paneIndex: Int, reason: String) -> Unit)? = null
+    private var activeTargetFullNumber: String? = null
+    private var activeTargetNoPlusNumber: String? = null
+    private var activeTargetOtp: String? = null
+    private var lastDuplicateReportMs: Long = 0L
 
     var accountCount by mutableIntStateOf(1)
         private set
@@ -335,9 +347,21 @@ class MultiAccountManager(
         }
 
         webView.addJavascriptInterface(
-            EliteSyncBridge(paneIndex) { sourcePane, payloadJson ->
-                handleCapturedJsEvent(sourcePane, payloadJson)
-            },
+            EliteSyncBridge(
+                paneIndex = paneIndex,
+                onEventCaptured = { sourcePane, payloadJson ->
+                    handleCapturedJsEvent(sourcePane, payloadJson)
+                },
+                onNumberUsedCaptured = { sourcePane, reason ->
+                    mainHandler.post {
+                        val now = System.currentTimeMillis()
+                        if (activeTargetFullNumber != null && now - lastDuplicateReportMs > 4000L) {
+                            lastDuplicateReportMs = now
+                            onFacebookNumberAlreadyUsed?.invoke(sourcePane, reason)
+                        }
+                    }
+                }
+            ),
             "EliteBridge"
         )
     }
@@ -406,8 +430,93 @@ class MultiAccountManager(
     fun injectAppAndSyncScripts(webView: WebView) {
         webView.evaluateJavascript(APP_SHELL_JS, null)
         webView.evaluateJavascript(SYNC_LISTENER_JS, null)
+        webView.evaluateJavascript(AUTO_CREATE_WATCHER_JS, null)
         applyDarkModeCss(webView, isDarkMode)
         applySpeedModeJs(webView, isTwoXSpeed)
+        pushAutoFillTargetsToView(webView)
+    }
+
+    fun startFacebookAutoCreateWithNumber(
+        fullNumber: String,
+        noPlusNumber: String
+    ) {
+        activeTargetFullNumber = fullNumber
+        activeTargetNoPlusNumber = noPlusNumber
+        activeTargetOtp = null
+
+        val signupUrl = if (isDesktopMode) {
+            "https://www.facebook.com/r.php"
+        } else {
+            "https://m.facebook.com/reg/"
+        }
+
+        val targetPanes = if (isAutoMode && accountCount > 1) {
+            (0 until accountCount).toList()
+        } else {
+            listOf(lastActivePane.coerceIn(0, (accountCount - 1).coerceAtLeast(0)))
+        }
+
+        targetPanes.forEach { idx ->
+            val view = webViews[idx] ?: return@forEach
+            val cur = view.url.orEmpty().lowercase()
+            val alreadyInReg = cur.contains("/reg") || cur.contains("/r.php") || cur.contains("createaccount")
+            if (!alreadyInReg) {
+                view.loadUrl(signupUrl)
+            } else {
+                pushAutoFillTargetsToView(view, forceFill = true)
+            }
+        }
+    }
+
+    fun injectOtpIntoFacebook(otp: String, copyToClipboardAlso: Boolean = true) {
+        val cleanOtp = otp.trim()
+        if (cleanOtp.isBlank()) return
+        activeTargetOtp = cleanOtp
+        if (copyToClipboardAlso) {
+            copyToClipboard("Facebook OTP", cleanOtp)
+        }
+
+        val targetPanes = if (isAutoMode && accountCount > 1) {
+            (0 until accountCount).toList()
+        } else {
+            listOf(lastActivePane.coerceIn(0, (accountCount - 1).coerceAtLeast(0)))
+        }
+        targetPanes.forEach { idx ->
+            val view = webViews[idx] ?: return@forEach
+            pushAutoFillTargetsToView(view, forceFill = true)
+        }
+    }
+
+    fun clearAutoCreateTargets() {
+        activeTargetFullNumber = null
+        activeTargetNoPlusNumber = null
+        activeTargetOtp = null
+        for (idx in 0 until accountCount) {
+            webViews[idx]?.evaluateJavascript(
+                "window.__eliteTargetNumber=''; window.__eliteTargetNoPlus=''; window.__eliteTargetOtp='';",
+                null
+            )
+        }
+    }
+
+    fun copyPlainText(label: String, text: String) {
+        copyToClipboard(label, text)
+    }
+
+    private fun pushAutoFillTargetsToView(webView: WebView, forceFill: Boolean = false) {
+        val full = JSONObject.quote(activeTargetFullNumber.orEmpty())
+        val noPlus = JSONObject.quote(activeTargetNoPlusNumber.orEmpty())
+        val otp = JSONObject.quote(activeTargetOtp.orEmpty())
+        val force = if (forceFill) "true" else "false"
+        val js = """
+            (function() {
+                window.__eliteTargetNumber = $full;
+                window.__eliteTargetNoPlus = $noPlus;
+                window.__eliteTargetOtp = $otp;
+                if (window.__eliteRunAutoFill) window.__eliteRunAutoFill($force);
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(js, null)
     }
 
     private fun applyDarkModeCss(webView: WebView, enabled: Boolean) {
@@ -1080,6 +1189,129 @@ class MultiAccountManager(
                         }, delayMs || 55);
                     }
                 };
+            })();
+        """.trimIndent()
+
+        private val AUTO_CREATE_WATCHER_JS = """
+            (function() {
+                function setNativeInput(el, value) {
+                    if (!el) return;
+                    var proto = HTMLInputElement.prototype;
+                    var desc = Object.getOwnPropertyDescriptor(proto, 'value');
+                    if (desc && desc.set) {
+                        desc.set.call(el, value);
+                    } else {
+                        el.value = value;
+                    }
+                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                    el.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+
+                function isVisibleEl(el) {
+                    if (!el) return false;
+                    var r = el.getBoundingClientRect();
+                    return r.width > 0 && r.height > 0;
+                }
+
+                window.__eliteRunAutoFill = function(forceFill) {
+                    try {
+                        var phone = window.__eliteTargetNumber || '';
+                        var otp = window.__eliteTargetOtp || '';
+
+                        // 1. Fill phone number on signup page
+                        if (phone) {
+                            var phoneSelectors = [
+                                'input[name="reg_email__"]',
+                                'input[name="contactpoint"]',
+                                'input[type="tel"]',
+                                'input[autocomplete="tel"]',
+                                'input[aria-label*="Mobile" i]',
+                                'input[placeholder*="Mobile" i]',
+                                'input[aria-label*="Phone" i]',
+                                'input[placeholder*="Phone" i]'
+                            ];
+                            var phoneInput = null;
+                            for (var i = 0; i < phoneSelectors.length; i++) {
+                                var cand = document.querySelector(phoneSelectors[i]);
+                                if (cand && isVisibleEl(cand)) { phoneInput = cand; break; }
+                            }
+                            if (!phoneInput) {
+                                // Click "Sign up with mobile number" toggle if currently on email step
+                                var toggles = document.querySelectorAll('a, button, [role="button"], span');
+                                for (var t = 0; t < toggles.length; t++) {
+                                    var txt = (toggles[t].innerText || '').toLowerCase();
+                                    if (txt.includes('sign up with mobile') || txt.includes('use mobile number') || txt.includes('mobile number instead')) {
+                                        if (isVisibleEl(toggles[t])) { toggles[t].click(); break; }
+                                    }
+                                }
+                            } else if (forceFill || !phoneInput.value || phoneInput.dataset.eliteFilled !== phone) {
+                                setNativeInput(phoneInput, phone);
+                                phoneInput.dataset.eliteFilled = phone;
+                            }
+                        }
+
+                        // 2. Fill OTP confirmation code when code field is visible
+                        if (otp) {
+                            var otpSelectors = [
+                                'input[name="code"]',
+                                'input[name="n"]',
+                                'input[autocomplete="one-time-code"]',
+                                'input[aria-label*="code" i]',
+                                'input[placeholder*="code" i]',
+                                'input[aria-label*="confirmation" i]',
+                                'input[inputmode="numeric"]'
+                            ];
+                            var otpInput = null;
+                            for (var k = 0; k < otpSelectors.length; k++) {
+                                var oc = document.querySelector(otpSelectors[k]);
+                                if (oc && isVisibleEl(oc) && (oc.name !== 'reg_email__')) {
+                                    otpInput = oc;
+                                    break;
+                                }
+                            }
+                            if (otpInput && (forceFill || otpInput.value !== otp)) {
+                                otpInput.focus();
+                                setNativeInput(otpInput, otp);
+                                otpInput.dataset.eliteOtpFilled = otp;
+                            }
+                        }
+                    } catch (e) {}
+                };
+
+                if (!window.__eliteAutoWatcherStarted) {
+                    window.__eliteAutoWatcherStarted = true;
+                    window.__eliteLastDupText = '';
+                    setInterval(function() {
+                        if (window.__eliteTargetNumber || window.__eliteTargetOtp) {
+                            window.__eliteRunAutoFill(false);
+                        }
+                        if (window.__eliteTargetNumber) {
+                            try {
+                                var bodyText = (document.body && document.body.innerText ? document.body.innerText : '').toLowerCase();
+                                var dupPatterns = [
+                                    'already an account',
+                                    'already associated',
+                                    'existing account',
+                                    'account already exists',
+                                    'is this your account',
+                                    'we found an account',
+                                    'phone number is already in use',
+                                    'mobile number is already'
+                                ];
+                                for (var i = 0; i < dupPatterns.length; i++) {
+                                    if (bodyText.indexOf(dupPatterns[i]) !== -1) {
+                                        var sig = window.__eliteTargetNumber + ':' + dupPatterns[i];
+                                        if (window.__eliteLastDupText !== sig) {
+                                            window.__eliteLastDupText = sig;
+                                            EliteBridge.onNumberAlreadyUsed('Number already registered on Facebook');
+                                        }
+                                        break;
+                                    }
+                                }
+                            } catch (e) {}
+                        }
+                    }, 1400);
+                }
             })();
         """.trimIndent()
     }

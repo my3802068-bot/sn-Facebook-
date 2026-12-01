@@ -1,0 +1,190 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 4 (Phase 4.1): Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HARDENED PRIMITIVES ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() &&
+             request.auth.token.email == 'sh791969@gmail.com' &&
+             request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() ||
+             (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    // --- SCHEMA VALIDATION HELPERS ---
+    function isValidDeviceKey(data, docId) {
+      return data.deviceKey is string &&
+             data.deviceKey == docId &&
+             data.deviceKey.size() >= 6 &&
+             data.deviceKey.size() <= 64 &&
+             data.ownerUid is string &&
+             data.ownerUid.size() >= 1 &&
+             data.ownerUid.size() <= 128 &&
+             data.ownerEmail is string &&
+             data.ownerEmail.size() <= 160 &&
+             data.deviceName is string &&
+             data.deviceName.size() >= 1 &&
+             data.deviceName.size() <= 100 &&
+             data.status in ['pending', 'approved', 'revoked'] &&
+             (!('approvedBy' in data) || (data.approvedBy is string && data.approvedBy.size() <= 160)) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidSmsHistory(data, pathUserId) {
+      return data.userId is string &&
+             data.userId == pathUserId &&
+             data.numberId is int &&
+             data.numberId >= 0 &&
+             data.fullNumber is string &&
+             data.fullNumber.size() >= 1 &&
+             data.fullNumber.size() <= 32 &&
+             data.range is string &&
+             data.range.size() >= 1 &&
+             data.range.size() <= 32 &&
+             data.country is string &&
+             data.country.size() <= 64 &&
+             data.serviceName is string &&
+             data.serviceName.size() >= 1 &&
+             data.serviceName.size() <= 32 &&
+             data.status in ['pending', 'success', 'cancelled', 'expired', 'failed'] &&
+             data.otp is string &&
+             data.otp.size() <= 32 &&
+             data.message is string &&
+             data.message.size() <= 300 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.email is string &&
+             data.email.size() >= 3 &&
+             data.email.size() <= 160 &&
+             data.createdAt is timestamp;
+    }
+
+    // --- 1. DEVICE KEYS COLLECTION (Admin approval lock system) ---
+    match /device_keys/{deviceKey} {
+      allow get: if isValidId(deviceKey) &&
+                    isSignedIn() &&
+                    (isAdmin() || existing().ownerUid == request.auth.uid);
+
+      allow list: if isSignedIn() &&
+                     (isAdmin() || existing().ownerUid == request.auth.uid);
+
+      allow create: if isValidId(deviceKey) &&
+                       isSignedIn() &&
+                       isValidDeviceKey(incoming(), deviceKey) &&
+                       incoming().keys().hasAll(['deviceKey', 'ownerUid', 'ownerEmail', 'deviceName', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['deviceKey', 'ownerUid', 'ownerEmail', 'deviceName', 'status', 'approvedBy', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt <= request.time &&
+                       (
+                         isAdmin() ||
+                         (
+                           incoming().ownerUid == request.auth.uid &&
+                           incoming().status == 'pending' &&
+                           !('approvedBy' in incoming())
+                         )
+                       );
+
+      allow update: if isValidId(deviceKey) &&
+                       isSignedIn() &&
+                       isValidDeviceKey(incoming(), deviceKey) &&
+                       incoming().deviceKey == existing().deviceKey &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt <= request.time &&
+                       (
+                         (
+                           isAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvedBy', 'updatedAt'])
+                         ) ||
+                         (
+                           existing().ownerUid == request.auth.uid &&
+                           incoming().ownerUid == existing().ownerUid &&
+                           incoming().status == existing().status &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['deviceName', 'ownerEmail', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isValidId(deviceKey) && isAdmin();
+    }
+
+    // --- 2. PER-USER SMS & OTP HISTORY SUBCOLLECTION ---
+    match /users/{userId}/sms_history/{historyId} {
+      allow get: if isValidId(userId) &&
+                    isValidId(historyId) &&
+                    (isOwner(userId) || isAdmin());
+
+      allow list: if isValidId(userId) &&
+                     (isOwner(userId) || isAdmin());
+
+      allow create: if isValidId(userId) &&
+                       isValidId(historyId) &&
+                       isOwner(userId) &&
+                       isValidSmsHistory(incoming(), userId) &&
+                       incoming().keys().hasAll(['userId', 'numberId', 'fullNumber', 'range', 'country', 'serviceName', 'status', 'otp', 'message', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'numberId', 'fullNumber', 'range', 'country', 'serviceName', 'status', 'otp', 'message', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt <= request.time;
+
+      allow update: if isValidId(userId) &&
+                       isValidId(historyId) &&
+                       isOwner(userId) &&
+                       isValidSmsHistory(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().numberId == existing().numberId &&
+                       incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'otp', 'message', 'updatedAt']);
+
+      allow delete: if isValidId(userId) &&
+                       isValidId(historyId) &&
+                       (isOwner(userId) || isAdmin());
+    }
+
+    // --- 3. ADMINS REGISTRY ---
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(adminUid) &&
+                       isBootstrappedAdmin() &&
+                       request.auth.uid == adminUid &&
+                       isValidAdminRecord(incoming()) &&
+                       incoming().keys().hasAll(['email', 'createdAt']) &&
+                       incoming().keys().hasOnly(['email', 'createdAt']) &&
+                       incoming().createdAt <= request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}
