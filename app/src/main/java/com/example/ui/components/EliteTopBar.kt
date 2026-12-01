@@ -17,12 +17,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Podcasts
@@ -56,19 +55,17 @@ fun EliteTopBar(
     accountCount: Int,
     isAutoMode: Boolean,
     isTwoXSpeed: Boolean,
-    isAdmin: Boolean,
     forcedAppLabel: String?,
     activeRangeLabel: String?,
     onClearAllData: () -> Unit,
     onOpenForceSheet: () -> Unit,
+    onOpenAutoSetup: () -> Unit,
     onOpenRangesSheet: () -> Unit,
     onOpenLiveConsole: () -> Unit,
     onOpenHistorySheet: () -> Unit,
-    onOpenAdminPanel: () -> Unit,
     onSelectAccountCount: (Int) -> Unit,
     onSetAutoMode: (Boolean) -> Unit,
     onReloadAll: () -> Unit,
-    onSignOut: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -146,28 +143,12 @@ fun EliteTopBar(
                                     )
                                 }
                             }
-                            if (isAdmin) {
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = Color(0xFF10B981).copy(alpha = 0.2f),
-                                    border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.6f))
-                                ) {
-                                    Text(
-                                        text = "ADMIN",
-                                        color = Color(0xFF34D399),
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                    )
-                                }
-                            }
                         }
 
                         val statusText = buildString {
                             append(if (accountCount == 1) "1 Account" else "$accountCount Cloud")
                             if (accountCount > 1) {
-                                append(if (isAutoMode) " • Auto ON" else " • Manual")
+                                append(if (isAutoMode) " • Sync ON" else " • Manual")
                             }
                             if (!activeRangeLabel.isNullOrBlank()) {
                                 append(" • $activeRangeLabel")
@@ -194,29 +175,12 @@ fun EliteTopBar(
                     }
                 }
 
-                // Top Bar Action Icons: Clear Data, Force App Selector, Admin Panel (if Admin), and 3-Dot Menu
+                // Top Bar Action Icons: Clear Data, Force App Selector, and 3-Dot Menu
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (isAdmin) {
-                        IconButton(
-                            onClick = onOpenAdminPanel,
-                            modifier = Modifier
-                                .size(44.dp)
-                                .testTag("top_admin_panel_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.AdminPanelSettings,
-                                contentDescription = "Admin Approval Panel",
-                                tint = Color(0xFF34D399),
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-
-                    // Clear Data Icon at Top of Home Page
                     IconButton(
                         onClick = onClearAllData,
                         modifier = Modifier
-                            .size(46.dp)
+                            .size(48.dp)
                             .testTag("top_clear_data_button")
                     ) {
                         Icon(
@@ -227,11 +191,10 @@ fun EliteTopBar(
                         )
                     }
 
-                    // Force Icon (Select installed Facebook apps / Face Join)
                     IconButton(
                         onClick = onOpenForceSheet,
                         modifier = Modifier
-                            .size(46.dp)
+                            .size(48.dp)
                             .testTag("top_force_app_button")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -253,12 +216,11 @@ fun EliteTopBar(
                         }
                     }
 
-                    // 3-Dot Menu (1·2·3 Cloud, Auto Mode, FB Ranges, Live Console, History, Admin, Reload, Sign Out)
                     Box {
                         IconButton(
                             onClick = { menuExpanded = true },
                             modifier = Modifier
-                                .size(46.dp)
+                                .size(48.dp)
                                 .testTag("three_dot_menu_button")
                         ) {
                             Icon(
@@ -331,21 +293,21 @@ fun EliteTopBar(
 
                             HorizontalDivider(color = Color(0xFF1F2D45))
 
-                            // Auto Mode (OFF / ON)
+                            // Multi-Pane Auto Sync Mode (OFF / ON)
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 14.dp, vertical = 10.dp)
                             ) {
                                 Text(
-                                    text = "Auto Mode",
+                                    text = "Multi-Pane Sync Mode",
                                     color = Color.White,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
                                     text = when {
-                                        accountCount == 1 -> "Select 2 or 3 Cloud to enable Auto Mode"
+                                        accountCount == 1 -> "Select 2 or 3 Cloud to sync panes"
                                         isAutoMode -> "ON: All panes act together automatically"
                                         else -> "OFF: Manual tap per pane"
                                     },
@@ -418,7 +380,19 @@ fun EliteTopBar(
 
                             HorizontalDivider(color = Color(0xFF1F2D45))
 
-                            // ArzenSms Upgrade Menu Items (FB Ranges, Live Console, History)
+                            MenuActionRow(
+                                icon = Icons.Default.Key,
+                                iconTint = Color(0xFFFACC15),
+                                title = "Auto Pass & Virtual Name",
+                                badgeText = "SETUP",
+                                badgeColor = Color(0xFF38BDF8),
+                                testTag = "menu_auto_setup_button",
+                                onClick = {
+                                    menuExpanded = false
+                                    onOpenAutoSetup()
+                                }
+                            )
+
                             MenuActionRow(
                                 icon = Icons.Default.LocalFireDepartment,
                                 iconTint = Color(0xFFFB923C),
@@ -456,22 +430,6 @@ fun EliteTopBar(
                                 }
                             )
 
-                            if (isAdmin) {
-                                HorizontalDivider(color = Color(0xFF1F2D45))
-                                MenuActionRow(
-                                    icon = Icons.Default.AdminPanelSettings,
-                                    iconTint = Color(0xFF34D399),
-                                    title = "Admin Key Approvals",
-                                    badgeText = "ADMIN",
-                                    badgeColor = Color(0xFF34D399),
-                                    testTag = "menu_admin_panel_button",
-                                    onClick = {
-                                        menuExpanded = false
-                                        onOpenAdminPanel()
-                                    }
-                                )
-                            }
-
                             HorizontalDivider(color = Color(0xFF1F2D45))
 
                             MenuActionRow(
@@ -482,17 +440,6 @@ fun EliteTopBar(
                                 onClick = {
                                     menuExpanded = false
                                     onReloadAll()
-                                }
-                            )
-
-                            MenuActionRow(
-                                icon = Icons.AutoMirrored.Filled.Logout,
-                                iconTint = Color(0xFF94A3B8),
-                                title = "Sign Out",
-                                testTag = "menu_sign_out_button",
-                                onClick = {
-                                    menuExpanded = false
-                                    onSignOut()
                                 }
                             )
                         }

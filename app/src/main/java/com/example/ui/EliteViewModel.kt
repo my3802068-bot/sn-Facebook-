@@ -1,37 +1,24 @@
 package com.example.ui
 
-import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ArzenNumberData
 import com.example.data.ArzenSmsApi
 import com.example.data.CountryFlagHelper
-import com.example.data.DeviceKeyLicense
-import com.example.data.EliteFirebaseRepository
 import com.example.data.FacebookRangeItem
 import com.example.data.LiveConsoleHit
+import com.example.data.LocalEliteStore
 import com.example.data.SmsHistoryEntry
-import com.google.firebase.firestore.FirebaseFirestoreException
-import kotlinx.coroutines.CancellationException
+import com.example.data.VirtualIdentity
+import com.example.data.VirtualNameGenerator
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-
-sealed interface UiState<out T> {
-    data object Loading : UiState<Nothing>
-    data class Success<T>(val data: T) : UiState<T>
-    data class Error(val message: String) : UiState<Nothing>
-}
 
 data class RangesUiState(
     val isLoading: Boolean = false,
@@ -54,6 +41,8 @@ data class AutoCreateSessionState(
     val isActive: Boolean = false,
     val selectedRange: FacebookRangeItem? = null,
     val currentNumber: ArzenNumberData? = null,
+    val virtualIdentity: VirtualIdentity? = null,
+    val passwordUsed: String = "",
     val otpCode: String = "",
     val fullSmsMessage: String = "",
     val statusText: String = "",
@@ -65,91 +54,16 @@ data class AutoCreateSessionState(
 )
 
 class EliteViewModel(
-    private val repository: EliteFirebaseRepository,
-    private val arzenApi: ArzenSmsApi,
-    val currentUserId: String,
-    val deviceKey: String,
-    private val deviceName: String
+    private val localStore: LocalEliteStore,
+    private val arzenApi: ArzenSmsApi
 ) : ViewModel() {
 
-    val isAdmin: Boolean = repository.isCurrentUserAdmin()
+    val customPassword: StateFlow<String> = localStore.customPassword
+    val autoVirtualNameEnabled: StateFlow<Boolean> = localStore.autoVirtualNameEnabled
+    val localHistoryState: StateFlow<List<SmsHistoryEntry>> = localStore.history
 
-    val deviceLicenseState: StateFlow<UiState<DeviceKeyLicense?>> =
-        if (isAdmin) {
-            MutableStateFlow(
-                UiState.Success(
-                    DeviceKeyLicense(
-                        id = deviceKey,
-                        deviceKey = deviceKey,
-                        ownerUid = currentUserId,
-                        deviceName = deviceName,
-                        status = "approved"
-                    )
-                )
-            )
-        } else {
-            repository.observeDeviceKey(deviceKey)
-                .map<DeviceKeyLicense?, UiState<DeviceKeyLicense?>> { UiState.Success(it) }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val rootError = firestoreError ?: error
-                    Log.w(TAG, "Error observing device key license", rootError)
-                    emit(UiState.Error(rootError.message ?: "Failed to check device key status"))
-                }
-                .stateIn(
-                    scope = viewModelScope,
-                    started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-                    initialValue = UiState.Loading
-                )
-        }
-
-    val allDeviceKeysState: StateFlow<UiState<List<DeviceKeyLicense>>> =
-        if (isAdmin) {
-            repository.adminObserveAllDeviceKeys()
-                .map<List<DeviceKeyLicense>, UiState<List<DeviceKeyLicense>>> { UiState.Success(it) }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val rootError = firestoreError ?: error
-                    Log.w(TAG, "Error observing all device keys", rootError)
-                    emit(UiState.Error(rootError.message ?: "Failed to observe device keys"))
-                }
-                .stateIn(
-                    scope = viewModelScope,
-                    started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-                    initialValue = UiState.Loading
-                )
-        } else {
-            flowOf<UiState<List<DeviceKeyLicense>>>(UiState.Success(emptyList()))
-                .stateIn(
-                    scope = viewModelScope,
-                    started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-                    initialValue = UiState.Success(emptyList())
-                )
-        }
-
-    val smsHistoryState: StateFlow<UiState<List<SmsHistoryEntry>>> =
-        repository.observeUserSmsHistory(currentUserId)
-            .map<List<SmsHistoryEntry>, UiState<List<SmsHistoryEntry>>> { UiState.Success(it) }
-            .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                val rootError = firestoreError ?: error
-                Log.w(TAG, "Error observing SMS history", rootError)
-                emit(UiState.Error(rootError.message ?: "Failed to load number history"))
-            }
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-                initialValue = UiState.Loading
-            )
+    private val _virtualIdentity = MutableStateFlow(VirtualNameGenerator.generate())
+    val virtualIdentity: StateFlow<VirtualIdentity> = _virtualIdentity.asStateFlow()
 
     private val _apiHistory = MutableStateFlow<List<ArzenNumberData>>(emptyList())
     val apiHistory: StateFlow<List<ArzenNumberData>> = _apiHistory.asStateFlow()
@@ -169,21 +83,37 @@ class EliteViewModel(
     private var consolePollingJob: Job? = null
     private var lastAutoSwapMs: Long = 0L
 
-    init {
-        viewModelScope.launch {
-            if (isAdmin) {
-                repository.syncAdminRecordIfEligible()
-            } else {
-                repository.ensureDeviceKeyRegistered(deviceKey, deviceName)
-            }
+    fun updateCustomPassword(password: String) {
+        localStore.saveCustomPassword(password)
+    }
+
+    fun setAutoVirtualNameEnabled(enabled: Boolean) {
+        localStore.setAutoVirtualNameEnabled(enabled)
+        if (enabled) {
+            regenerateVirtualIdentity()
         }
     }
 
-    fun retryDeviceKeyRegistration() {
-        viewModelScope.launch {
-            if (!isAdmin) {
-                repository.ensureDeviceKeyRegistered(deviceKey, deviceName)
-            }
+    fun setManualVirtualName(firstName: String, lastName: String) {
+        val cleanFirst = firstName.trim().ifBlank { _virtualIdentity.value.firstName }
+        val cleanLast = lastName.trim().ifBlank { _virtualIdentity.value.lastName }
+        _virtualIdentity.value = _virtualIdentity.value.copy(
+            firstName = cleanFirst,
+            lastName = cleanLast
+        )
+    }
+
+    fun regenerateVirtualIdentity(countryHint: String? = _rangesState.value.selectedRange?.country): VirtualIdentity {
+        val next = VirtualNameGenerator.generate(countryHint)
+        _virtualIdentity.value = next
+        return next
+    }
+
+    private fun prepareIdentityForSession(countryHint: String?): VirtualIdentity {
+        return if (localStore.autoVirtualNameEnabled.value) {
+            regenerateVirtualIdentity(countryHint)
+        } else {
+            _virtualIdentity.value
         }
     }
 
@@ -282,11 +212,9 @@ class EliteViewModel(
             if (!arzenApi.isApiKeyConfigured()) return@launch
             arzenApi.fetchNumberHistory(perPage = 50).onSuccess { list ->
                 _apiHistory.value = list
-                // Also sync latest statuses into user's Firestore history
-                list.take(15).forEach { item ->
-                    repository.saveOrUpdateSmsHistory(
+                list.take(20).forEach { item ->
+                    localStore.saveOrUpdateHistoryEntry(
                         SmsHistoryEntry(
-                            userId = currentUserId,
                             numberId = item.id,
                             fullNumber = item.fullNumber,
                             range = item.range,
@@ -302,24 +230,112 @@ class EliteViewModel(
         }
     }
 
+    /**
+     * 1-Tap Auto Create:
+     * Uses the active selected range, or automatically loads and picks the top Hot/high-OTP Facebook range.
+     */
+    fun startOneTapAutoCreate(
+        onSessionReady: (ArzenNumberData, VirtualIdentity, String) -> Unit,
+        onOtpReceived: (otp: String, fullMsg: String, number: ArzenNumberData) -> Unit,
+        onFallbackError: (String) -> Unit
+    ) {
+        val currentSelected = _rangesState.value.selectedRange
+        if (currentSelected != null) {
+            startAutoCreateWithRange(
+                rangeItem = currentSelected,
+                onSessionReady = onSessionReady,
+                onOtpReceived = onOtpReceived
+            )
+            return
+        }
+
+        val cachedTop = _rangesState.value.ranges.firstOrNull()
+        if (cachedTop != null) {
+            startAutoCreateWithRange(
+                rangeItem = cachedTop,
+                onSessionReady = onSessionReady,
+                onOtpReceived = onOtpReceived
+            )
+            return
+        }
+
+        if (!arzenApi.isApiKeyConfigured()) {
+            onFallbackError("ARZEN_SMS_API_KEY missing in Secrets panel")
+            return
+        }
+
+        otpPollingJob?.cancel()
+        val identity = prepareIdentityForSession(null)
+        val password = localStore.customPassword.value
+        _autoCreateState.value = AutoCreateSessionState(
+            isActive = true,
+            virtualIdentity = identity,
+            passwordUsed = password,
+            statusText = "Finding top Hot FB range...",
+            isAllocating = true,
+            attemptNumber = 1
+        )
+
+        otpPollingJob = viewModelScope.launch {
+            val res = arzenApi.fetchFacebookRanges()
+            res.onSuccess { list ->
+                _rangesState.update { it.copy(isLoading = false, ranges = list, error = null) }
+                val bestRange = list.firstOrNull()
+                if (bestRange == null) {
+                    _autoCreateState.update {
+                        it.copy(
+                            isAllocating = false,
+                            statusText = "No active FB ranges found",
+                            error = "No active Facebook ranges available right now"
+                        )
+                    }
+                    onFallbackError("No active Facebook ranges available right now")
+                } else {
+                    startAutoCreateWithRange(
+                        rangeItem = bestRange,
+                        onSessionReady = onSessionReady,
+                        onOtpReceived = onOtpReceived
+                    )
+                }
+            }.onFailure { err ->
+                val msg = err.message ?: "Failed to load Facebook ranges"
+                _autoCreateState.update {
+                    it.copy(isAllocating = false, statusText = "Range load failed", error = msg)
+                }
+                onFallbackError(msg)
+            }
+        }
+    }
+
+    fun selectRangeWithoutStarting(rangeItem: FacebookRangeItem) {
+        _rangesState.update { it.copy(selectedRange = rangeItem) }
+    }
+
     fun startAutoCreateWithRange(
         rangeItem: FacebookRangeItem,
-        onNumberAllocated: (ArzenNumberData) -> Unit,
+        onSessionReady: (ArzenNumberData, VirtualIdentity, String) -> Unit,
         onOtpReceived: (otp: String, fullMsg: String, number: ArzenNumberData) -> Unit
     ) {
         otpPollingJob?.cancel()
+        val identity = prepareIdentityForSession(rangeItem.country)
+        val password = localStore.customPassword.value
+
         _rangesState.update { it.copy(selectedRange = rangeItem) }
         _autoCreateState.value = AutoCreateSessionState(
             isActive = true,
             selectedRange = rangeItem,
-            statusText = "Getting ${rangeItem.flagEmoji} ${rangeItem.range} number...",
+            virtualIdentity = identity,
+            passwordUsed = password,
+            statusText = "Auto creating ${identity.fullName} • ${rangeItem.flagEmoji} ${rangeItem.range}...",
             isAllocating = true,
             attemptNumber = 1
         )
         allocateAndPollNumber(
             rangeItem = rangeItem,
+            identity = identity,
+            password = password,
             attempt = 1,
-            onNumberAllocated = onNumberAllocated,
+            onSessionReady = onSessionReady,
             onOtpReceived = onOtpReceived
         )
     }
@@ -327,7 +343,7 @@ class EliteViewModel(
     fun startAutoCreateFromRangeString(
         rangeCode: String,
         country: String,
-        onNumberAllocated: (ArzenNumberData) -> Unit,
+        onSessionReady: (ArzenNumberData, VirtualIdentity, String) -> Unit,
         onOtpReceived: (otp: String, fullMsg: String, number: ArzenNumberData) -> Unit
     ) {
         val cleanRange = rangeCode.trim()
@@ -343,13 +359,13 @@ class EliteViewModel(
                 isHot = true,
                 flagEmoji = CountryFlagHelper.flagFor(country, cleanRange)
             )
-        startAutoCreateWithRange(item, onNumberAllocated, onOtpReceived)
+        startAutoCreateWithRange(item, onSessionReady, onOtpReceived)
     }
 
     fun swapToFreshNumber(
         reason: String,
         isAutoDetectedDuplicate: Boolean,
-        onNumberAllocated: (ArzenNumberData) -> Unit,
+        onSessionReady: (ArzenNumberData, VirtualIdentity, String) -> Unit,
         onOtpReceived: (otp: String, fullMsg: String, number: ArzenNumberData) -> Unit
     ) {
         val currentState = _autoCreateState.value
@@ -374,6 +390,8 @@ class EliteViewModel(
         otpPollingJob?.cancel()
         val previousNumber = currentState.currentNumber
         val nextAttempt = currentState.attemptNumber + 1
+        val identity = currentState.virtualIdentity ?: prepareIdentityForSession(rangeItem.country)
+        val password = currentState.passwordUsed.ifBlank { localStore.customPassword.value }
 
         _autoCreateState.update {
             it.copy(
@@ -389,9 +407,8 @@ class EliteViewModel(
         viewModelScope.launch {
             if (previousNumber != null && previousNumber.status == "pending") {
                 arzenApi.cancelNumber(previousNumber.id)
-                repository.saveOrUpdateSmsHistory(
+                localStore.saveOrUpdateHistoryEntry(
                     SmsHistoryEntry(
-                        userId = currentUserId,
                         numberId = previousNumber.id,
                         fullNumber = previousNumber.fullNumber,
                         range = previousNumber.range.ifBlank { rangeItem.range },
@@ -399,14 +416,18 @@ class EliteViewModel(
                         serviceName = "Facebook",
                         status = "cancelled",
                         otp = "",
-                        message = reason
+                        message = reason,
+                        virtualName = identity.fullName,
+                        passwordUsed = password
                     )
                 )
             }
             allocateAndPollNumber(
                 rangeItem = rangeItem,
+                identity = identity,
+                password = password,
                 attempt = nextAttempt,
-                onNumberAllocated = onNumberAllocated,
+                onSessionReady = onSessionReady,
                 onOtpReceived = onOtpReceived
             )
         }
@@ -414,8 +435,10 @@ class EliteViewModel(
 
     private fun allocateAndPollNumber(
         rangeItem: FacebookRangeItem,
+        identity: VirtualIdentity,
+        password: String,
         attempt: Int,
-        onNumberAllocated: (ArzenNumberData) -> Unit,
+        onSessionReady: (ArzenNumberData, VirtualIdentity, String) -> Unit,
         onOtpReceived: (otp: String, fullMsg: String, number: ArzenNumberData) -> Unit
     ) {
         otpPollingJob = viewModelScope.launch {
@@ -439,19 +462,19 @@ class EliteViewModel(
                     isAllocating = false,
                     isSwapping = false,
                     currentNumber = allocated,
+                    virtualIdentity = identity,
+                    passwordUsed = password,
                     otpCode = allocated.otp,
                     fullSmsMessage = allocated.message,
                     attemptNumber = attempt,
-                    statusText = "Checking FB & waiting OTP...",
+                    statusText = "Auto-filling ${identity.fullName} & waiting OTP...",
                     isPollingOtp = true,
                     error = null
                 )
             }
 
-            // Persist initial pending number to user's Firestore history
-            repository.saveOrUpdateSmsHistory(
+            localStore.saveOrUpdateHistoryEntry(
                 SmsHistoryEntry(
-                    userId = currentUserId,
                     numberId = allocated.id,
                     fullNumber = allocated.fullNumber,
                     range = allocated.range.ifBlank { rangeItem.range },
@@ -459,16 +482,17 @@ class EliteViewModel(
                     serviceName = "Facebook",
                     status = allocated.status,
                     otp = allocated.otp,
-                    message = allocated.message
+                    message = allocated.message,
+                    virtualName = identity.fullName,
+                    passwordUsed = password
                 )
             )
 
-            // Auto-fill into Facebook WebView
-            onNumberAllocated(allocated)
+            // Inject virtual name + custom password + number into Facebook WebView & start automation
+            onSessionReady(allocated, identity, password)
 
-            // Long-poll loop for OTP until success/expired/cancelled or user cancels
             val startMs = System.currentTimeMillis()
-            val maxWaitMs = 600_000L // 10 minutes
+            val maxWaitMs = 600_000L
             while (isActive && (System.currentTimeMillis() - startMs) < maxWaitMs) {
                 val pollRes = arzenApi.pollNumberOtp(allocated.id, waitSeconds = 25)
                 val updated = pollRes.getOrNull()
@@ -490,9 +514,8 @@ class EliteViewModel(
                                 }
                             )
                         }
-                        repository.saveOrUpdateSmsHistory(
+                        localStore.saveOrUpdateHistoryEntry(
                             SmsHistoryEntry(
-                                userId = currentUserId,
                                 numberId = updated.id,
                                 fullNumber = updated.fullNumber,
                                 range = updated.range.ifBlank { rangeItem.range },
@@ -500,7 +523,9 @@ class EliteViewModel(
                                 serviceName = "Facebook",
                                 status = "success",
                                 otp = extractedOtp,
-                                message = updated.message
+                                message = updated.message,
+                                virtualName = identity.fullName,
+                                passwordUsed = password
                             )
                         )
                         if (extractedOtp.isNotBlank()) {
@@ -515,9 +540,8 @@ class EliteViewModel(
                                 statusText = "Number ${updated.status}"
                             )
                         }
-                        repository.saveOrUpdateSmsHistory(
+                        localStore.saveOrUpdateHistoryEntry(
                             SmsHistoryEntry(
-                                userId = currentUserId,
                                 numberId = updated.id,
                                 fullNumber = updated.fullNumber,
                                 range = updated.range.ifBlank { rangeItem.range },
@@ -525,7 +549,9 @@ class EliteViewModel(
                                 serviceName = "Facebook",
                                 status = updated.status,
                                 otp = updated.otp,
-                                message = updated.message
+                                message = updated.message,
+                                virtualName = identity.fullName,
+                                passwordUsed = password
                             )
                         )
                         return@launch
@@ -540,14 +566,14 @@ class EliteViewModel(
     fun cancelActiveNumber() {
         otpPollingJob?.cancel()
         otpPollingJob = null
-        val activeNum = _autoCreateState.value.currentNumber
+        val state = _autoCreateState.value
+        val activeNum = state.currentNumber
         _autoCreateState.value = AutoCreateSessionState(isActive = false)
         if (activeNum != null && activeNum.status == "pending") {
             viewModelScope.launch {
                 arzenApi.cancelNumber(activeNum.id)
-                repository.saveOrUpdateSmsHistory(
+                localStore.saveOrUpdateHistoryEntry(
                     SmsHistoryEntry(
-                        userId = currentUserId,
                         numberId = activeNum.id,
                         fullNumber = activeNum.fullNumber,
                         range = activeNum.range,
@@ -555,24 +581,12 @@ class EliteViewModel(
                         serviceName = "Facebook",
                         status = "cancelled",
                         otp = "",
-                        message = "Cancelled by user"
+                        message = "Cancelled by user",
+                        virtualName = state.virtualIdentity?.fullName.orEmpty(),
+                        passwordUsed = state.passwordUsed
                     )
                 )
             }
-        }
-    }
-
-    fun adminApproveKey(key: String, onDone: (Result<Unit>) -> Unit) {
-        viewModelScope.launch {
-            val res = repository.adminSetDeviceKeyStatus(key, "approved")
-            onDone(res)
-        }
-    }
-
-    fun adminRevokeKey(key: String, onDone: (Result<Unit>) -> Unit) {
-        viewModelScope.launch {
-            val res = repository.adminSetDeviceKeyStatus(key, "revoked")
-            onDone(res)
         }
     }
 
@@ -580,10 +594,5 @@ class EliteViewModel(
         super.onCleared()
         otpPollingJob?.cancel()
         consolePollingJob?.cancel()
-    }
-
-    private companion object {
-        const val TAG = "EliteVM"
-        const val STOP_TIMEOUT_MS = 5000L
     }
 }

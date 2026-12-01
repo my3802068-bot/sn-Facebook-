@@ -2,10 +2,8 @@ package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,6 +17,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -43,6 +43,7 @@ import com.example.ui.AutoCreateSessionState
 fun ActiveNumberOtpBanner(
     session: AutoCreateSessionState,
     onCopyNumber: (String) -> Unit,
+    onCopyText: (label: String, value: String) -> Unit,
     onCopyAndPasteOtp: (String) -> Unit,
     onSwapNumber: () -> Unit,
     onCancelSession: () -> Unit,
@@ -54,6 +55,7 @@ fun ActiveNumberOtpBanner(
         val flag = rangeItem?.flagEmoji
             ?: CountryFlagHelper.flagFor(numberObj?.country, numberObj?.range)
         val hasOtp = session.otpCode.isNotBlank()
+        val identity = session.virtualIdentity
 
         Surface(
             modifier = modifier
@@ -70,7 +72,8 @@ fun ActiveNumberOtpBanner(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -187,12 +190,11 @@ fun ActiveNumberOtpBanner(
 
                     Spacer(modifier = Modifier.width(4.dp))
 
-                    // Swap number button
                     IconButton(
                         onClick = onSwapNumber,
                         enabled = !session.isAllocating && !session.isSwapping,
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(40.dp)
                             .testTag("swap_number_button")
                     ) {
                         if (session.isSwapping || session.isAllocating) {
@@ -211,11 +213,10 @@ fun ActiveNumberOtpBanner(
                         }
                     }
 
-                    // Cancel session button
                     IconButton(
                         onClick = onCancelSession,
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(36.dp)
                             .testTag("cancel_auto_create_button")
                     ) {
                         Icon(
@@ -224,6 +225,77 @@ fun ActiveNumberOtpBanner(
                             tint = Color(0xFF94A3B8),
                             modifier = Modifier.size(18.dp)
                         )
+                    }
+                }
+
+                // Virtual Name + Custom Password Badges
+                if (identity != null || session.passwordUsed.isNotBlank()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (identity != null) {
+                            Surface(
+                                onClick = { onCopyText("Virtual Name", identity.fullName) },
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color(0xFF132036),
+                                border = BorderStroke(1.dp, Color(0xFF263B5E)),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Person,
+                                        contentDescription = "Copy Virtual Name",
+                                        tint = Color(0xFF38BDF8),
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = identity.fullName,
+                                        color = Color(0xFFE2E8F0),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+
+                        if (session.passwordUsed.isNotBlank()) {
+                            Surface(
+                                onClick = { onCopyText("Custom Password", session.passwordUsed) },
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color(0xFF1F1D14),
+                                border = BorderStroke(1.dp, Color(0xFFFACC15).copy(alpha = 0.45f)),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Key,
+                                        contentDescription = "Copy Password",
+                                        tint = Color(0xFFFACC15),
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = session.passwordUsed,
+                                        color = Color(0xFFFEF08A),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

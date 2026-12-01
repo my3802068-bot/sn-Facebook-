@@ -126,8 +126,16 @@ class MultiAccountManager(
     private var lastUserInteractionMs = 0L
 
     var onFacebookNumberAlreadyUsed: ((paneIndex: Int, reason: String) -> Unit)? = null
+    private var isAutoCreateRunning: Boolean = false
     private var activeTargetFullNumber: String? = null
     private var activeTargetNoPlusNumber: String? = null
+    private var activeTargetFirstName: String? = null
+    private var activeTargetLastName: String? = null
+    private var activeTargetPassword: String? = null
+    private var activeTargetBirthDay: Int = 12
+    private var activeTargetBirthMonth: Int = 6
+    private var activeTargetBirthYear: Int = 1999
+    private var activeTargetGender: String? = null
     private var activeTargetOtp: String? = null
     private var lastDuplicateReportMs: Long = 0L
 
@@ -438,10 +446,25 @@ class MultiAccountManager(
 
     fun startFacebookAutoCreateWithNumber(
         fullNumber: String,
-        noPlusNumber: String
+        noPlusNumber: String,
+        firstName: String,
+        lastName: String,
+        password: String,
+        birthDay: Int,
+        birthMonth: Int,
+        birthYear: Int,
+        gender: String
     ) {
+        isAutoCreateRunning = true
         activeTargetFullNumber = fullNumber
         activeTargetNoPlusNumber = noPlusNumber
+        activeTargetFirstName = firstName
+        activeTargetLastName = lastName
+        activeTargetPassword = password
+        activeTargetBirthDay = birthDay
+        activeTargetBirthMonth = birthMonth
+        activeTargetBirthYear = birthYear
+        activeTargetGender = gender
         activeTargetOtp = null
 
         val signupUrl = if (isDesktopMode) {
@@ -488,12 +511,26 @@ class MultiAccountManager(
     }
 
     fun clearAutoCreateTargets() {
+        isAutoCreateRunning = false
         activeTargetFullNumber = null
         activeTargetNoPlusNumber = null
+        activeTargetFirstName = null
+        activeTargetLastName = null
+        activeTargetPassword = null
+        activeTargetGender = null
         activeTargetOtp = null
         for (idx in 0 until accountCount) {
             webViews[idx]?.evaluateJavascript(
-                "window.__eliteTargetNumber=''; window.__eliteTargetNoPlus=''; window.__eliteTargetOtp='';",
+                """
+                window.__eliteAutoCreateActive = false;
+                window.__eliteTargetNumber = '';
+                window.__eliteTargetNoPlus = '';
+                window.__eliteTargetFirstName = '';
+                window.__eliteTargetLastName = '';
+                window.__eliteTargetPassword = '';
+                window.__eliteTargetGender = '';
+                window.__eliteTargetOtp = '';
+                """.trimIndent(),
                 null
             )
         }
@@ -504,14 +541,27 @@ class MultiAccountManager(
     }
 
     private fun pushAutoFillTargetsToView(webView: WebView, forceFill: Boolean = false) {
+        val activeFlag = if (isAutoCreateRunning) "true" else "false"
         val full = JSONObject.quote(activeTargetFullNumber.orEmpty())
         val noPlus = JSONObject.quote(activeTargetNoPlusNumber.orEmpty())
+        val firstName = JSONObject.quote(activeTargetFirstName.orEmpty())
+        val lastName = JSONObject.quote(activeTargetLastName.orEmpty())
+        val password = JSONObject.quote(activeTargetPassword.orEmpty())
+        val gender = JSONObject.quote(activeTargetGender.orEmpty())
         val otp = JSONObject.quote(activeTargetOtp.orEmpty())
         val force = if (forceFill) "true" else "false"
         val js = """
             (function() {
+                window.__eliteAutoCreateActive = $activeFlag;
                 window.__eliteTargetNumber = $full;
                 window.__eliteTargetNoPlus = $noPlus;
+                window.__eliteTargetFirstName = $firstName;
+                window.__eliteTargetLastName = $lastName;
+                window.__eliteTargetPassword = $password;
+                window.__eliteTargetBirthDay = $activeTargetBirthDay;
+                window.__eliteTargetBirthMonth = $activeTargetBirthMonth;
+                window.__eliteTargetBirthYear = $activeTargetBirthYear;
+                window.__eliteTargetGender = $gender;
                 window.__eliteTargetOtp = $otp;
                 if (window.__eliteRunAutoFill) window.__eliteRunAutoFill($force);
             })();
@@ -1196,7 +1246,9 @@ class MultiAccountManager(
             (function() {
                 function setNativeInput(el, value) {
                     if (!el) return;
-                    var proto = HTMLInputElement.prototype;
+                    var proto = el.tagName === 'SELECT'
+                        ? HTMLSelectElement.prototype
+                        : (el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype);
                     var desc = Object.getOwnPropertyDescriptor(proto, 'value');
                     if (desc && desc.set) {
                         desc.set.call(el, value);
@@ -1205,6 +1257,7 @@ class MultiAccountManager(
                     }
                     el.dispatchEvent(new Event('input', { bubbles: true }));
                     el.dispatchEvent(new Event('change', { bubbles: true }));
+                    el.dispatchEvent(new Event('blur', { bubbles: true }));
                 }
 
                 function isVisibleEl(el) {
@@ -1213,66 +1266,292 @@ class MultiAccountManager(
                     return r.width > 0 && r.height > 0;
                 }
 
+                function findVisibleInput(selectors) {
+                    for (var i = 0; i < selectors.length; i++) {
+                        var cand = document.querySelector(selectors[i]);
+                        if (cand && isVisibleEl(cand)) return cand;
+                    }
+                    return null;
+                }
+
+                function clickElementSafely(el) {
+                    if (!el) return false;
+                    try {
+                        el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+                        el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
+                        el.click();
+                        return true;
+                    } catch (e) {
+                        return false;
+                    }
+                }
+
+                function clickButtonByLabels(labels, exactOnly) {
+                    var candidates = document.querySelectorAll('button, [role="button"], input[type="submit"], input[type="button"], a[role="button"], a');
+                    for (var l = 0; l < labels.length; l++) {
+                        var needle = labels[l].toLowerCase();
+                        for (var i = 0; i < candidates.length; i++) {
+                            var el = candidates[i];
+                            if (!isVisibleEl(el) || el.disabled || el.getAttribute('aria-disabled') === 'true') continue;
+                            var txt = (el.innerText || el.value || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim().toLowerCase();
+                            if (!txt) continue;
+                            if (exactOnly ? (txt === needle) : (txt === needle || txt.indexOf(needle) !== -1)) {
+                                return clickElementSafely(el);
+                            }
+                        }
+                    }
+                    return false;
+                }
+
+                function canRunStep(stepKey) {
+                    window.__eliteStepLast = window.__eliteStepLast || {};
+                    var now = Date.now();
+                    var cooldown = window.__elite2x ? 950 : 1850;
+                    var prev = window.__eliteStepLast[stepKey] || 0;
+                    if (now - prev < cooldown) return false;
+                    window.__eliteStepLast[stepKey] = now;
+                    return true;
+                }
+
+                function pad2(n) {
+                    return n < 10 ? ('0' + n) : ('' + n);
+                }
+
                 window.__eliteRunAutoFill = function(forceFill) {
                     try {
+                        var active = !!window.__eliteAutoCreateActive;
                         var phone = window.__eliteTargetNumber || '';
+                        var firstName = window.__eliteTargetFirstName || '';
+                        var lastName = window.__eliteTargetLastName || '';
+                        var password = window.__eliteTargetPassword || '';
+                        var birthDay = window.__eliteTargetBirthDay || 12;
+                        var birthMonth = window.__eliteTargetBirthMonth || 6;
+                        var birthYear = window.__eliteTargetBirthYear || 1999;
+                        var gender = window.__eliteTargetGender || 'Female';
                         var otp = window.__eliteTargetOtp || '';
 
-                        // 1. Fill phone number on signup page
-                        if (phone) {
-                            var phoneSelectors = [
-                                'input[name="reg_email__"]',
-                                'input[name="contactpoint"]',
-                                'input[type="tel"]',
-                                'input[autocomplete="tel"]',
-                                'input[aria-label*="Mobile" i]',
-                                'input[placeholder*="Mobile" i]',
-                                'input[aria-label*="Phone" i]',
-                                'input[placeholder*="Phone" i]'
-                            ];
-                            var phoneInput = null;
-                            for (var i = 0; i < phoneSelectors.length; i++) {
-                                var cand = document.querySelector(phoneSelectors[i]);
-                                if (cand && isVisibleEl(cand)) { phoneInput = cand; break; }
+                        var bodyText = (document.body && document.body.innerText ? document.body.innerText : '').toLowerCase();
+
+                        var firstInput = findVisibleInput([
+                            'input[name="firstname"]',
+                            'input[aria-label*="First name" i]',
+                            'input[placeholder*="First name" i]'
+                        ]);
+                        var lastInput = findVisibleInput([
+                            'input[name="lastname"]',
+                            'input[aria-label*="Last name" i]',
+                            'input[placeholder*="Last name" i]',
+                            'input[aria-label*="Surname" i]',
+                            'input[placeholder*="Surname" i]'
+                        ]);
+                        var fullNameInput = (!firstInput && !lastInput) ? findVisibleInput([
+                            'input[aria-label*="Full name" i]',
+                            'input[placeholder*="Full name" i]',
+                            'input[name="name"]'
+                        ]) : null;
+                        var passInput = findVisibleInput([
+                            'input[name="reg_passwd__"]',
+                            'input[type="password"]',
+                            'input[aria-label*="Password" i]',
+                            'input[placeholder*="Password" i]'
+                        ]);
+                        var phoneInput = findVisibleInput([
+                            'input[name="reg_email__"]',
+                            'input[name="contactpoint"]',
+                            'input[type="tel"]',
+                            'input[autocomplete="tel"]',
+                            'input[aria-label*="Mobile" i]',
+                            'input[placeholder*="Mobile" i]',
+                            'input[aria-label*="Phone" i]',
+                            'input[placeholder*="Phone" i]'
+                        ]);
+                        var otpInput = otp ? findVisibleInput([
+                            'input[name="code"]',
+                            'input[name="n"]',
+                            'input[autocomplete="one-time-code"]',
+                            'input[aria-label*="code" i]',
+                            'input[placeholder*="code" i]',
+                            'input[aria-label*="confirmation" i]',
+                            'input[inputmode="numeric"]'
+                        ]) : null;
+                        if (otpInput && otpInput.name === 'reg_email__') otpInput = null;
+
+                        // 1. Auto Virtual Name Step
+                        if (active && (firstName || lastName)) {
+                            var nameFilledNow = false;
+                            if (firstInput && (forceFill || !firstInput.value || firstInput.dataset.eliteFilled !== firstName)) {
+                                setNativeInput(firstInput, firstName);
+                                firstInput.dataset.eliteFilled = firstName;
+                                nameFilledNow = true;
                             }
-                            if (!phoneInput) {
-                                // Click "Sign up with mobile number" toggle if currently on email step
-                                var toggles = document.querySelectorAll('a, button, [role="button"], span');
-                                for (var t = 0; t < toggles.length; t++) {
-                                    var txt = (toggles[t].innerText || '').toLowerCase();
-                                    if (txt.includes('sign up with mobile') || txt.includes('use mobile number') || txt.includes('mobile number instead')) {
-                                        if (isVisibleEl(toggles[t])) { toggles[t].click(); break; }
-                                    }
+                            if (lastInput && (forceFill || !lastInput.value || lastInput.dataset.eliteFilled !== lastName)) {
+                                setNativeInput(lastInput, lastName);
+                                lastInput.dataset.eliteFilled = lastName;
+                                nameFilledNow = true;
+                            }
+                            if (fullNameInput) {
+                                var fullVal = (firstName + ' ' + lastName).trim();
+                                if (forceFill || !fullNameInput.value || fullNameInput.dataset.eliteFilled !== fullVal) {
+                                    setNativeInput(fullNameInput, fullVal);
+                                    fullNameInput.dataset.eliteFilled = fullVal;
+                                    nameFilledNow = true;
                                 }
-                            } else if (forceFill || !phoneInput.value || phoneInput.dataset.eliteFilled !== phone) {
-                                setNativeInput(phoneInput, phone);
-                                phoneInput.dataset.eliteFilled = phone;
+                            }
+                            var isMultiStepNameScreen = (firstInput || fullNameInput) && !passInput && !phoneInput;
+                            if (isMultiStepNameScreen && firstInput && (!lastInput || lastInput.value) && firstInput.value && canRunStep('step_name')) {
+                                clickButtonByLabels(['next', 'continue'], true);
+                                return;
+                            }
+                            if (isMultiStepNameScreen && fullNameInput && fullNameInput.value && canRunStep('step_name')) {
+                                clickButtonByLabels(['next', 'continue'], true);
+                                return;
+                            }
+                            if (nameFilledNow && !passInput && !phoneInput) return;
+                        }
+
+                        // 2. Date of Birth / Age Step
+                        if (active) {
+                            var daySel = findVisibleInput(['select[name="birthday_day"]']);
+                            var monthSel = findVisibleInput(['select[name="birthday_month"]']);
+                            var yearSel = findVisibleInput(['select[name="birthday_year"]']);
+                            var dateInp = findVisibleInput(['input[type="date"]']);
+                            var ageInp = findVisibleInput(['input[aria-label*="Age" i]', 'input[placeholder*="Age" i]']);
+
+                            if (daySel && monthSel && yearSel) {
+                                if (daySel.dataset.eliteDob !== ('' + birthYear)) {
+                                    setNativeInput(daySel, '' + birthDay);
+                                    setNativeInput(monthSel, '' + birthMonth);
+                                    setNativeInput(yearSel, '' + birthYear);
+                                    daySel.dataset.eliteDob = '' + birthYear;
+                                }
+                                if (!passInput && !phoneInput && canRunStep('step_dob')) {
+                                    clickButtonByLabels(['next', 'continue'], true);
+                                    return;
+                                }
+                            } else if (dateInp) {
+                                var isoDate = birthYear + '-' + pad2(birthMonth) + '-' + pad2(birthDay);
+                                if (dateInp.value !== isoDate) {
+                                    setNativeInput(dateInp, isoDate);
+                                }
+                                if (!passInput && !phoneInput && canRunStep('step_dob')) {
+                                    clickButtonByLabels(['next', 'continue'], true);
+                                    return;
+                                }
+                            } else if (ageInp) {
+                                var targetAge = '' + (new Date().getFullYear() - birthYear);
+                                if (ageInp.value !== targetAge) {
+                                    setNativeInput(ageInp, targetAge);
+                                }
+                                if (!passInput && !phoneInput && canRunStep('step_dob')) {
+                                    clickButtonByLabels(['next', 'continue'], true);
+                                    return;
+                                }
                             }
                         }
 
-                        // 2. Fill OTP confirmation code when code field is visible
-                        if (otp) {
-                            var otpSelectors = [
-                                'input[name="code"]',
-                                'input[name="n"]',
-                                'input[autocomplete="one-time-code"]',
-                                'input[aria-label*="code" i]',
-                                'input[placeholder*="code" i]',
-                                'input[aria-label*="confirmation" i]',
-                                'input[inputmode="numeric"]'
-                            ];
-                            var otpInput = null;
-                            for (var k = 0; k < otpSelectors.length; k++) {
-                                var oc = document.querySelector(otpSelectors[k]);
-                                if (oc && isVisibleEl(oc) && (oc.name !== 'reg_email__')) {
-                                    otpInput = oc;
-                                    break;
+                        // 3. Gender Step
+                        if (active && gender) {
+                            var targetSexVal = gender.toLowerCase() === 'male' ? '2' : '1';
+                            var classicRadio = document.querySelector('input[name="sex"][value="' + targetSexVal + '"]');
+                            if (classicRadio && isVisibleEl(classicRadio)) {
+                                if (!classicRadio.checked) {
+                                    classicRadio.checked = true;
+                                    clickElementSafely(classicRadio);
+                                    classicRadio.dispatchEvent(new Event('change', { bubbles: true }));
+                                }
+                                if (!passInput && !phoneInput && !firstInput && canRunStep('step_gender')) {
+                                    clickButtonByLabels(['next', 'continue'], true);
+                                    return;
+                                }
+                            } else if ((bodyText.indexOf("what's your gender") !== -1 || bodyText.indexOf('select your gender') !== -1) && !passInput && !phoneInput && !firstInput) {
+                                var gNeedle = gender.toLowerCase();
+                                var gEls = document.querySelectorAll('label, [role="radio"], [role="button"], div[tabindex], span');
+                                for (var g = 0; g < gEls.length; g++) {
+                                    var gTxt = (gEls[g].innerText || '').trim().toLowerCase();
+                                    if (gTxt === gNeedle && isVisibleEl(gEls[g])) {
+                                        clickElementSafely(gEls[g]);
+                                        break;
+                                    }
+                                }
+                                if (canRunStep('step_gender')) {
+                                    setTimeout(function() {
+                                        clickButtonByLabels(['next', 'continue'], true);
+                                    }, window.__elite2x ? 180 : 350);
+                                    return;
                                 }
                             }
-                            if (otpInput && (forceFill || otpInput.value !== otp)) {
+                        }
+
+                        // 4. Phone Number Step
+                        if (phone) {
+                            if (!phoneInput) {
+                                if (bodyText.indexOf('email') !== -1 || findVisibleInput(['input[type="email"]', 'input[aria-label*="Email" i]'])) {
+                                    if (canRunStep('switch_mobile')) {
+                                        clickButtonByLabels([
+                                            'sign up with mobile number',
+                                            'use mobile number',
+                                            'mobile number instead',
+                                            'sign up with mobile'
+                                        ], false);
+                                    }
+                                }
+                            } else {
+                                if (forceFill || !phoneInput.value || phoneInput.dataset.eliteFilled !== phone) {
+                                    setNativeInput(phoneInput, phone);
+                                    phoneInput.dataset.eliteFilled = phone;
+                                }
+                                if (active && !passInput && !firstInput && phoneInput.value === phone && canRunStep('step_phone')) {
+                                    clickButtonByLabels(['next', 'continue'], true);
+                                    return;
+                                }
+                            }
+                        }
+
+                        // 5. Custom Password Step
+                        if (active && password && passInput) {
+                            if (forceFill || !passInput.value || passInput.dataset.elitePassFilled !== password) {
+                                setNativeInput(passInput, password);
+                                passInput.dataset.elitePassFilled = password;
+                            }
+                            if (passInput.value === password && canRunStep('step_password')) {
+                                var websubmitBtn = document.querySelector('button[name="websubmit"], input[name="websubmit"]');
+                                if (websubmitBtn && isVisibleEl(websubmitBtn)) {
+                                    clickElementSafely(websubmitBtn);
+                                } else {
+                                    clickButtonByLabels(['next', 'sign up', 'create account', 'continue'], true);
+                                }
+                                return;
+                            }
+                        }
+
+                        // 6. OTP Confirmation Step (Auto-paste + Auto-submit)
+                        if (otp && otpInput) {
+                            if (forceFill || otpInput.value !== otp) {
                                 otpInput.focus();
                                 setNativeInput(otpInput, otp);
                                 otpInput.dataset.eliteOtpFilled = otp;
+                            }
+                            if (active && otpInput.value === otp && canRunStep('step_otp_' + otp)) {
+                                setTimeout(function() {
+                                    clickButtonByLabels(['next', 'confirm', 'continue', 'submit'], true);
+                                }, window.__elite2x ? 200 : 450);
+                                return;
+                            }
+                        }
+
+                        // 7. Landing / "Get started" or Final Terms "I agree"
+                        if (active && !firstInput && !lastInput && !fullNameInput && !passInput && !phoneInput && !otpInput) {
+                            if (bodyText.indexOf('get started') !== -1 && canRunStep('step_get_started')) {
+                                clickButtonByLabels(['get started', 'create new account'], false);
+                                return;
+                            }
+                            if ((bodyText.indexOf('agree to facebook') !== -1 || bodyText.indexOf('terms and privacy') !== -1 || bodyText.indexOf('finish signing up') !== -1) && canRunStep('step_agree')) {
+                                clickButtonByLabels(['i agree', 'agree', 'sign up'], true);
+                                return;
+                            }
+                            if (bodyText.indexOf('save your login info') !== -1 && canRunStep('step_save_info')) {
+                                clickButtonByLabels(['save', 'ok', 'not now'], true);
+                                return;
                             }
                         }
                     } catch (e) {}
@@ -1282,7 +1561,7 @@ class MultiAccountManager(
                     window.__eliteAutoWatcherStarted = true;
                     window.__eliteLastDupText = '';
                     setInterval(function() {
-                        if (window.__eliteTargetNumber || window.__eliteTargetOtp) {
+                        if (window.__eliteAutoCreateActive || window.__eliteTargetNumber || window.__eliteTargetOtp) {
                             window.__eliteRunAutoFill(false);
                         }
                         if (window.__eliteTargetNumber) {
@@ -1310,7 +1589,7 @@ class MultiAccountManager(
                                 }
                             } catch (e) {}
                         }
-                    }, 1400);
+                    }, 900);
                 }
             })();
         """.trimIndent()

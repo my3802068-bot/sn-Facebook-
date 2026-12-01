@@ -21,8 +21,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,16 +46,16 @@ import androidx.compose.ui.unit.sp
 import com.example.data.ArzenNumberData
 import com.example.data.CountryFlagHelper
 import com.example.data.SmsHistoryEntry
-import com.example.ui.UiState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SmsHistorySheet(
-    firestoreHistoryState: UiState<List<SmsHistoryEntry>>,
+    localHistory: List<SmsHistoryEntry>,
     apiHistory: List<ArzenNumberData>,
     onRefresh: () -> Unit,
     onCopyNumber: (String) -> Unit,
     onCopyOtp: (String) -> Unit,
+    onCopyPassword: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -104,7 +105,7 @@ fun SmsHistorySheet(
                             fontWeight = FontWeight.ExtraBold
                         )
                         Text(
-                            text = "Every used number and its OTP shown side-by-side",
+                            text = "Used numbers, OTPs, virtual names & passwords",
                             color = Color(0xFF94A3B8),
                             fontSize = 11.5.sp
                         )
@@ -127,47 +128,38 @@ fun SmsHistorySheet(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            val firestoreItems = (firestoreHistoryState as? UiState.Success)?.data.orEmpty()
-            // Merge Firestore user history + ArzenSms API history deduplicated by numberId
+            // Merge local persisted history + ArzenSms API history deduplicated by numberId
             val combined = linkedMapOf<Long, SmsHistoryEntry>()
-            firestoreItems.forEach { combined[it.numberId] = it }
+            localHistory.forEach { combined[it.numberId] = it }
             apiHistory.forEach { api ->
                 val existing = combined[api.id]
                 if (existing == null || (existing.otp.isBlank() && api.otp.isNotBlank())) {
                     combined[api.id] = SmsHistoryEntry(
-                        id = "num_${api.id}",
-                        userId = existing?.userId.orEmpty(),
+                        id = existing?.id ?: "num_${api.id}",
                         numberId = api.id,
                         fullNumber = api.fullNumber,
-                        range = api.range,
-                        country = api.country,
+                        range = api.range.ifBlank { existing?.range.orEmpty() },
+                        country = api.country.ifBlank { existing?.country.orEmpty() },
                         serviceName = "Facebook",
                         status = api.status,
-                        otp = api.otp,
-                        message = api.message,
-                        createdAt = existing?.createdAt
+                        otp = api.otp.ifBlank { existing?.otp.orEmpty() },
+                        message = api.message.ifBlank { existing?.message.orEmpty() },
+                        virtualName = existing?.virtualName.orEmpty(),
+                        passwordUsed = existing?.passwordUsed.orEmpty(),
+                        timestampMs = existing?.timestampMs ?: (api.createdAt * 1000L)
                     )
                 }
             }
-            val displayList = combined.values.toList()
+            val displayList = combined.values.sortedByDescending { it.timestampMs }
 
-            if (firestoreHistoryState is UiState.Loading && displayList.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(180.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(color = Color(0xFF38BDF8))
-                }
-            } else if (displayList.isEmpty()) {
+            if (displayList.isEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = Color(0xFF141C2B),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "No numbers used yet. Pick a Facebook Range from the 3-dot menu to get started!",
+                        text = "No numbers used yet. Tap Auto Create or pick a Facebook Range from the 3-dot menu!",
                         color = Color(0xFF94A3B8),
                         fontSize = 13.sp,
                         modifier = Modifier.padding(18.dp)
@@ -177,7 +169,7 @@ fun SmsHistorySheet(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 400.dp),
+                        .heightIn(max = 420.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(displayList, key = { "${it.numberId}_${it.fullNumber}" }) { entry ->
@@ -208,7 +200,6 @@ fun SmsHistorySheet(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    // Number on left
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier
@@ -249,7 +240,6 @@ fun SmsHistorySheet(
 
                                     Spacer(modifier = Modifier.width(8.dp))
 
-                                    // OTP Box right beside the number
                                     Surface(
                                         onClick = { if (hasOtp) onCopyOtp(entry.otp) },
                                         enabled = hasOtp,
@@ -279,6 +269,59 @@ fun SmsHistorySheet(
                                                     contentDescription = "Copy OTP",
                                                     tint = Color(0xFF34D399),
                                                     modifier = Modifier.size(12.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (entry.virtualName.isNotBlank() || entry.passwordUsed.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        if (entry.virtualName.isNotBlank()) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Person,
+                                                    contentDescription = null,
+                                                    tint = Color(0xFF38BDF8),
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(
+                                                    text = entry.virtualName,
+                                                    color = Color(0xFFCBD5E1),
+                                                    fontSize = 11.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                        if (entry.passwordUsed.isNotBlank()) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .clickable { onCopyPassword(entry.passwordUsed) }
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Key,
+                                                    contentDescription = "Copy Password",
+                                                    tint = Color(0xFFFACC15),
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(
+                                                    text = entry.passwordUsed,
+                                                    color = Color(0xFFFDE047),
+                                                    fontSize = 11.sp,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    maxLines = 1
                                                 )
                                             }
                                         }

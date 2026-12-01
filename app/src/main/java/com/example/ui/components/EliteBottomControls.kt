@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Cookie
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DesktopWindows
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material3.HorizontalDivider
@@ -27,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -40,6 +42,9 @@ fun EliteBottomControls(
     isDarkMode: Boolean,
     isDesktopMode: Boolean,
     isTwoXSpeed: Boolean,
+    isAutoCreateActive: Boolean,
+    customPasswordPreview: String,
+    autoVirtualNameEnabled: Boolean,
     activePaneNumber: Int,
     totalPanes: Int,
     onToggleDarkMode: (Boolean) -> Unit,
@@ -47,6 +52,8 @@ fun EliteBottomControls(
     onCopyUid: () -> Unit,
     onCopyCookies: () -> Unit,
     onToggleTwoXSpeed: (Boolean) -> Unit,
+    onOpenAutoSetup: () -> Unit,
+    onOneTapAutoCreate: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -62,15 +69,14 @@ fun EliteBottomControls(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                // Upper Row (Above action buttons): Two Toggle Buttons -> Dark Mode (OFF/ON) & Desktop Site (OFF/ON)
+                // Upper Row: Dark Mode (OFF/ON) & Desktop Site (OFF/ON)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // 8. Dark Mode OFF / ON
                     Surface(
                         onClick = { onToggleDarkMode(!isDarkMode) },
                         shape = RoundedCornerShape(12.dp),
@@ -81,7 +87,7 @@ fun EliteBottomControls(
                         ),
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
+                            .height(42.dp)
                             .testTag("toggle_dark_mode_button")
                     ) {
                         Row(
@@ -107,7 +113,6 @@ fun EliteBottomControls(
                         }
                     }
 
-                    // 9. Desktop Site OFF / ON
                     Surface(
                         onClick = { onToggleDesktopMode(!isDesktopMode) },
                         shape = RoundedCornerShape(12.dp),
@@ -118,7 +123,7 @@ fun EliteBottomControls(
                         ),
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
+                            .height(42.dp)
                             .testTag("toggle_desktop_site_button")
                     ) {
                         Row(
@@ -145,12 +150,11 @@ fun EliteBottomControls(
                     }
                 }
 
-                // Lower Row: UID Copy, Cookies Copy, and 2x Speed
+                // Middle Row: UID Copy, Cookies Copy, and 2x Speed
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // 5. Facebook UID Copy
                     Surface(
                         onClick = onCopyUid,
                         shape = RoundedCornerShape(12.dp),
@@ -184,7 +188,6 @@ fun EliteBottomControls(
                         }
                     }
 
-                    // 6. Cookies Copy
                     Surface(
                         onClick = onCopyCookies,
                         shape = RoundedCornerShape(12.dp),
@@ -218,7 +221,6 @@ fun EliteBottomControls(
                         }
                     }
 
-                    // 13. 2x Speed Toggle
                     Surface(
                         onClick = { onToggleTwoXSpeed(!isTwoXSpeed) },
                         shape = RoundedCornerShape(12.dp),
@@ -250,6 +252,100 @@ fun EliteBottomControls(
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                // Auto Create Row: Custom Pass & Virtual Name Pill + 1-Tap Auto Create Button
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        onClick = onOpenAutoSetup,
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFF121A2C),
+                        border = BorderStroke(1.dp, Color(0xFF273957)),
+                        modifier = Modifier
+                            .weight(1.35f)
+                            .height(48.dp)
+                            .testTag("open_auto_setup_pill")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Key,
+                                contentDescription = "Custom Pass and Virtual Name Setup",
+                                tint = Color(0xFFFACC15),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(7.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Pass: $customPasswordPreview",
+                                    color = Color.White,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (autoVirtualNameEnabled) "Auto Virtual Name: ON" else "Manual Virtual Name",
+                                    color = Color(0xFF38BDF8),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        onClick = onOneTapAutoCreate,
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color.Transparent,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isAutoCreateActive) Color(0xFF10B981) else Color(0xFF38BDF8)
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .background(
+                                brush = Brush.horizontalGradient(
+                                    colors = if (isAutoCreateActive) {
+                                        listOf(Color(0xFF047857), Color(0xFF10B981))
+                                    } else {
+                                        listOf(FbBlue, Color(0xFF0284C7))
+                                    }
+                                ),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            .testTag("one_tap_auto_create_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Bolt,
+                                contentDescription = "Auto Create Facebook Account",
+                                tint = Color(0xFFFACC15),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = if (isAutoCreateActive) "Auto Active" else "Auto Create",
+                                color = Color.White,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }

@@ -195,7 +195,7 @@ fun DeveloperSplashOverlay(
                             horizontalArrangement = Arrangement.Center
                         ) {
                             Text(
-                                text = "Admin • Developed by Shakib",
+                                text = "Developed by Shakib",
                                 color = Color.White,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,

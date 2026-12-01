@@ -3,9 +3,11 @@ package com.example
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.CountryFlagHelper
-import com.example.data.EliteFirebaseRepository
+import com.example.data.DEFAULT_CUSTOM_PASSWORD
+import com.example.data.LocalEliteStore
+import com.example.data.SmsHistoryEntry
+import com.example.data.VirtualNameGenerator
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,15 +26,41 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `device key is generated and persisted per user`() {
+    fun `local store persists custom password and account history`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val keyA1 = EliteFirebaseRepository.getOrCreateLocalDeviceKey(context, "user_alpha_1")
-        val keyA2 = EliteFirebaseRepository.getOrCreateLocalDeviceKey(context, "user_alpha_1")
-        val keyB = EliteFirebaseRepository.getOrCreateLocalDeviceKey(context, "user_beta_2")
+        val store = LocalEliteStore(context)
+        assertEquals(DEFAULT_CUSTOM_PASSWORD, store.customPassword.value)
 
-        assertTrue(keyA1.startsWith("ELITE-"))
-        assertEquals(keyA1, keyA2)
-        assertNotEquals(keyA1, keyB)
+        store.saveCustomPassword("MySecretPass#99")
+        assertEquals("MySecretPass#99", LocalEliteStore(context).customPassword.value)
+
+        store.saveOrUpdateHistoryEntry(
+            SmsHistoryEntry(
+                numberId = 101L,
+                fullNumber = "+8801700001122",
+                range = "88017XXX",
+                country = "Bangladesh",
+                status = "success",
+                otp = "482910",
+                virtualName = "Tariq Rahman",
+                passwordUsed = "MySecretPass#99"
+            )
+        )
+
+        val reloaded = LocalEliteStore(context).history.value
+        assertEquals(1, reloaded.size)
+        assertEquals("Tariq Rahman", reloaded.first().virtualName)
+        assertEquals("MySecretPass#99", reloaded.first().passwordUsed)
+        assertEquals("482910", reloaded.first().otp)
+    }
+
+    @Test
+    fun `virtual name generator creates valid adult identity`() {
+        val identity = VirtualNameGenerator.generate("Bangladesh")
+        assertTrue(identity.firstName.isNotBlank())
+        assertTrue(identity.lastName.isNotBlank())
+        assertTrue(identity.birthYear in 1995..2003)
+        assertTrue(identity.gender == "Female" || identity.gender == "Male")
     }
 
     @Test

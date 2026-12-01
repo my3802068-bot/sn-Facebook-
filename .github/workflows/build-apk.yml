@@ -98,26 +98,6 @@ jobs:
             echo "Using existing .env or .env.example fallback."
           fi
 
-      - name: Configure google-services.json if provided
-        env:
-          GOOGLE_SERVICES_JSON_SECRET: ${{ secrets.GOOGLE_SERVICES_JSON }}
-        run: |
-          if [ -f "./app/google-services.json" ]; then
-            echo "app/google-services.json already exists."
-          elif [ -n "$GOOGLE_SERVICES_JSON_SECRET" ]; then
-            case "$GOOGLE_SERVICES_JSON_SECRET" in
-              \{*)
-                printf '%s\n' "$GOOGLE_SERVICES_JSON_SECRET" > ./app/google-services.json
-                ;;
-              *)
-                printf '%s' "$GOOGLE_SERVICES_JSON_SECRET" | base64 -d > ./app/google-services.json
-                ;;
-            esac
-            echo "Restored app/google-services.json from GitHub secret."
-          else
-            echo "WARNING: app/google-services.json not found; building with missing-passthrough mode."
-          fi
-
       - name: Build debug APK
         run: |
           set +e
